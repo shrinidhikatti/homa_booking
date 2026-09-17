@@ -495,6 +495,48 @@ const StudentFeeTab = () => {
     XLSX.writeFile(wb, `AVJ_FulfillmentStatus_${new Date().toLocaleDateString('en-IN').replace(/\//g, '-')}.xlsx`);
   };
 
+  const exportBatchWiseExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const usedNames = new Set();
+    const sanitizeSheetName = (name) => {
+      let clean = (name || 'Unassigned').replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Batch';
+      let unique = clean;
+      let i = 2;
+      while (usedNames.has(unique)) {
+        unique = `${clean.slice(0, 28)} ${i}`;
+        i++;
+      }
+      usedNames.add(unique);
+      return unique;
+    };
+
+    const grouped = students.reduce((acc, s) => {
+      const key = s.batch || 'Unassigned';
+      (acc[key] = acc[key] || []).push(s);
+      return acc;
+    }, {});
+
+    // Batches with no students yet still get an (empty) sheet, so the report matches the Batches tab
+    batches.forEach(b => { if (!grouped[b.name]) grouped[b.name] = []; });
+
+    Object.keys(grouped).sort().forEach(batchName => {
+      const rows = grouped[batchName].map(s => ({
+        'Student ID':     s.studentCode,
+        'Name':           s.name,
+        'Mobile':         s.mobile,
+        'Course':         courseLabel(s.course),
+        'Total Fee (₹)': s.totalFee || 0,
+        'Paid (₹)':      s.amountPaid || 0,
+        'Pending (₹)':   s.pendingBalance || 0,
+        'Status':         s.status,
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(batchName));
+    });
+
+    XLSX.writeFile(wb, `AVJ_BatchWise_${new Date().toLocaleDateString('en-IN').replace(/\//g, '-')}.xlsx`);
+  };
+
   // ── Chip Colours ──────────────────────────────────────────────────────────
   const statusChip = (status) => {
     const map = {
@@ -552,6 +594,11 @@ const StudentFeeTab = () => {
               onClick={exportFulfillmentExcel}
               sx={{ borderColor: '#1565C0', color: '#1565C0', borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
               Fulfillment Status
+            </Button>
+            <Button variant="outlined" startIcon={<FileDownload />} size="small"
+              onClick={exportBatchWiseExcel}
+              sx={{ borderColor: '#2E7D32', color: '#2E7D32', borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
+              Batch-wise Report
             </Button>
           </Box>
         )}
