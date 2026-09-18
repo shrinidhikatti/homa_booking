@@ -474,3 +474,73 @@ export const exportBookingDetailsPDF = (booking) => {
 
   doc.save(`booking_${booking.id}_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
 };
+
+// Printable, portrait, single-batch student list — for handing to staff or filing
+export const exportBatchPDF = (batch, students) => {
+  const doc = new jsPDF('p', 'mm', 'a4'); // Portrait
+
+  // Header
+  doc.setFontSize(16);
+  doc.setFont(undefined, 'bold');
+  doc.text('Shri V. M. Joshi Vastu & Astrologer', 105, 16, { align: 'center' });
+  doc.setFontSize(10);
+  doc.setFont(undefined, 'normal');
+  doc.text('Student Batch Report', 105, 23, { align: 'center' });
+
+  doc.setDrawColor(230, 81, 0);
+  doc.setLineWidth(0.5);
+  doc.line(14, 27, 196, 27);
+
+  // Batch info
+  doc.setFontSize(13);
+  doc.setFont(undefined, 'bold');
+  doc.text(batch.name || 'Batch', 14, 36);
+  doc.setFontSize(9);
+  doc.setFont(undefined, 'normal');
+  const courseText = COURSE_LABELS[batch.course] || batch.course || '';
+  const startText = batch.startDate
+    ? format(new Date(batch.startDate), 'dd MMM yyyy')
+    : null;
+  const metaLine = [courseText, startText ? `Starts ${startText}` : null].filter(Boolean).join('   |   ');
+  if (metaLine) doc.text(metaLine, 14, 42);
+  doc.text(`Generated: ${format(new Date(), 'dd MMM yyyy, hh:mm a')}   |   Total students: ${students.length}`, 14, 48);
+
+  // Table
+  const headers = ['#', 'Student ID', 'Name', 'Mobile', 'Total Fee (₹)', 'Paid (₹)', 'Pending (₹)', 'Status'];
+  const rows = students.map((s, i) => [
+    i + 1,
+    s.studentCode || '',
+    s.name || '',
+    s.mobile || '',
+    (s.totalFee || 0).toLocaleString('en-IN'),
+    (s.amountPaid || 0).toLocaleString('en-IN'),
+    (s.pendingBalance || 0).toLocaleString('en-IN'),
+    s.status || ''
+  ]);
+
+  doc.autoTable({
+    startY: 54,
+    head: [headers],
+    body: rows,
+    styles: { fontSize: 8.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [62, 39, 35], textColor: 255, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [255, 248, 240] },
+    columnStyles: { 0: { cellWidth: 8 } },
+    margin: { left: 14, right: 14 }
+  });
+
+  // Summary footer
+  const totalFee = students.reduce((sum, s) => sum + (s.totalFee || 0), 0);
+  const totalPaid = students.reduce((sum, s) => sum + (s.amountPaid || 0), 0);
+  const totalPending = students.reduce((sum, s) => sum + (s.pendingBalance || 0), 0);
+  const finalY = doc.lastAutoTable.finalY + 8;
+  doc.setFontSize(9.5);
+  doc.setFont(undefined, 'bold');
+  doc.text(
+    `Total Fee: ₹${totalFee.toLocaleString('en-IN')}     Total Paid: ₹${totalPaid.toLocaleString('en-IN')}     Total Pending: ₹${totalPending.toLocaleString('en-IN')}`,
+    14, finalY
+  );
+
+  const safeName = (batch.name || 'batch').replace(/[^a-z0-9]+/gi, '_');
+  doc.save(`AVJ_Batch_${safeName}_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+};

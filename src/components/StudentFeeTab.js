@@ -5,12 +5,12 @@ import {
   TableContainer, TableHead, TableRow, Paper, Chip, IconButton,
   MenuItem, Select, FormControl, InputLabel, InputAdornment,
   Tabs, Tab, Alert, Snackbar, Tooltip, Divider, CircularProgress,
-  Card, CardContent, TablePagination, Checkbox
+  Card, CardContent, TablePagination, Checkbox, Menu
 } from '@mui/material';
 import {
   Add, Search, Edit, Delete, Payment, History, Print,
   FileDownload, School, CheckCircle, HourglassEmpty,
-  PersonAdd, Payments, Class, ArrowBack, Phone, WhatsApp
+  PersonAdd, Payments, Class, ArrowBack, Phone, WhatsApp, PictureAsPdf, ArrowDropDown
 } from '@mui/icons-material';
 import * as XLSX from 'xlsx';
 import {
@@ -19,6 +19,7 @@ import {
   getAllBatches, createBatch
 } from '../services/studentFeeService';
 import { sendCourierDispatchedNotice, sendLmsCredentialsNotice } from '../services/msg91Service';
+import { exportBatchPDF } from '../utils/exportUtils';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const COURSES = [
@@ -186,6 +187,7 @@ const StudentFeeTab = () => {
   const [batchSort, setBatchSort] = useState('date_desc');
   const [batchCourseFilter, setBatchCourseFilter] = useState('all');
   const [batchDetail, setBatchDetail] = useState({ open: false, batch: null });
+  const [batchPdfMenuAnchor, setBatchPdfMenuAnchor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -537,6 +539,12 @@ const StudentFeeTab = () => {
     XLSX.writeFile(wb, `AVJ_BatchWise_${new Date().toLocaleDateString('en-IN').replace(/\//g, '-')}.xlsx`);
   };
 
+  const handleDownloadBatchPdf = (batch) => {
+    setBatchPdfMenuAnchor(null);
+    const batchStudents = students.filter(s => s.batch === batch.name);
+    exportBatchPDF(batch, batchStudents);
+  };
+
   // ── Chip Colours ──────────────────────────────────────────────────────────
   const statusChip = (status) => {
     const map = {
@@ -600,6 +608,25 @@ const StudentFeeTab = () => {
               sx={{ borderColor: '#2E7D32', color: '#2E7D32', borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
               Batch-wise Report
             </Button>
+            <Button variant="outlined" startIcon={<PictureAsPdf />} endIcon={<ArrowDropDown />} size="small"
+              onClick={(e) => setBatchPdfMenuAnchor(e.currentTarget)}
+              sx={{ borderColor: '#c62828', color: '#c62828', borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
+              Download Batch-wise Report (PDF)
+            </Button>
+            <Menu anchorEl={batchPdfMenuAnchor} open={!!batchPdfMenuAnchor}
+              onClose={() => setBatchPdfMenuAnchor(null)}>
+              {batches.length === 0 ? (
+                <MenuItem disabled>No batches created yet</MenuItem>
+              ) : (
+                [...batches].sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(b => (
+                  <MenuItem key={b.id} onClick={() => handleDownloadBatchPdf(b)}>
+                    {b.name} <Typography component="span" sx={{ color: '#999', fontSize: '0.75rem', ml: 1 }}>
+                      ({students.filter(s => s.batch === b.name).length} students)
+                    </Typography>
+                  </MenuItem>
+                ))
+              )}
+            </Menu>
           </Box>
         )}
         {subTab === 2 && (
