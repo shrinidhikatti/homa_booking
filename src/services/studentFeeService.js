@@ -86,6 +86,26 @@ export const addPayment = async (studentId, paymentData) => {
   return { id: payRef.id, ...payDoc };
 };
 
+export const updatePayment = async (studentId, paymentId, oldAmount, updates) => {
+  const paymentRef = doc(db, STUDENTS, studentId, 'payments', paymentId);
+  const newAmount = Number(updates.amount);
+  await updateDoc(paymentRef, { ...updates, amount: newAmount });
+
+  // Adjust student running totals by the difference, not a full recompute,
+  // so other payments already recorded aren't touched.
+  const studentRef  = doc(db, STUDENTS, studentId);
+  const studentSnap = await getDoc(studentRef);
+  const student     = studentSnap.data();
+  const newPaid     = Math.max(0, (student.amountPaid || 0) - Number(oldAmount) + newAmount);
+  await updateDoc(studentRef, {
+    amountPaid:     newPaid,
+    pendingBalance: (student.totalFee || 0) - newPaid,
+    updatedAt:      Timestamp.now(),
+  });
+
+  return newPaid;
+};
+
 export const deletePayment = async (studentId, paymentId, amount) => {
   await deleteDoc(doc(db, STUDENTS, studentId, 'payments', paymentId));
   const studentRef  = doc(db, STUDENTS, studentId);

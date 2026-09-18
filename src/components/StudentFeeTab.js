@@ -15,7 +15,7 @@ import {
 import * as XLSX from 'xlsx';
 import {
   createStudent, updateStudent, deleteStudent, getAllStudents,
-  addPayment, deletePayment, getPayments,
+  addPayment, deletePayment, updatePayment, getPayments,
   getAllBatches, createBatch
 } from '../services/studentFeeService';
 import { sendCourierDispatchedNotice, sendLmsCredentialsNotice } from '../services/msg91Service';
@@ -205,6 +205,8 @@ const StudentFeeTab = () => {
   const [historyDialog, setHistoryDialog] = useState({ open: false, student: null });
   const [payments, setPayments]           = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [editPaymentDialog, setEditPaymentDialog] = useState({ open: false, payment: null });
+  const [editPaymentForm, setEditPaymentForm] = useState({ amount: '', paymentMode: 'Cash', note: '' });
 
   const [batchDialog, setBatchDialog] = useState(false);
   const [batchForm, setBatchForm]     = useState({ name: '', course: 'astrology', startDate: '' });
@@ -421,6 +423,41 @@ const StudentFeeTab = () => {
       toast('Payment deleted');
     } catch {
       toast('Failed to delete payment', 'error');
+    }
+  };
+
+  const openEditPayment = (pay) => {
+    setEditPaymentForm({ amount: String(pay.amount), paymentMode: pay.paymentMode || 'Cash', note: pay.note || '' });
+    setEditPaymentDialog({ open: true, payment: pay });
+  };
+
+  const handleUpdatePayment = async () => {
+    const newAmount = Number(editPaymentForm.amount);
+    if (!newAmount || newAmount <= 0) {
+      toast('Enter a valid amount', 'error');
+      return;
+    }
+    const pay = editPaymentDialog.payment;
+    setSaving(true);
+    try {
+      const newPaid = await updatePayment(historyDialog.student.id, pay.id, pay.amount, {
+        amount: newAmount,
+        paymentMode: editPaymentForm.paymentMode,
+        note: editPaymentForm.note
+      });
+      setPayments(prev => prev.map(p => p.id === pay.id
+        ? { ...p, amount: newAmount, paymentMode: editPaymentForm.paymentMode, note: editPaymentForm.note }
+        : p));
+      const newPending = (historyDialog.student.totalFee || 0) - newPaid;
+      const updated = { ...historyDialog.student, amountPaid: newPaid, pendingBalance: newPending };
+      setHistoryDialog(prev => ({ ...prev, student: updated }));
+      setStudents(prev => prev.map(s => s.id === updated.id ? updated : s));
+      setEditPaymentDialog({ open: false, payment: null });
+      toast('Payment updated');
+    } catch {
+      toast('Failed to update payment', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1251,6 +1288,12 @@ const StudentFeeTab = () => {
                               <Print sx={{ fontSize: 15 }} />
                             </IconButton>
                           </Tooltip>
+                          <Tooltip title="Edit Payment">
+                            <IconButton size="small" onClick={() => openEditPayment(p)}
+                              sx={{ color: '#e65100' }}>
+                              <Edit sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
                           <Tooltip title="Delete Payment">
                             <IconButton size="small" onClick={() => handleDeletePayment(p)}
                               sx={{ color: '#c62828' }}>
@@ -1269,6 +1312,48 @@ const StudentFeeTab = () => {
         <DialogActions sx={{ px: 3, pb: 2, borderTop: '1px solid #f0e6d3', pt: 1.5 }}>
           <Button onClick={() => setHistoryDialog({ open: false, student: null })}
             sx={{ textTransform: 'none', color: '#888' }}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Edit Payment */}
+      <Dialog open={editPaymentDialog.open} onClose={() => setEditPaymentDialog({ open: false, payment: null })}
+        maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '16px' } }}>
+        <DialogTitle sx={{ fontWeight: 700, color: '#3d2e1e', borderBottom: '1px solid #f0e6d3' }}>
+          Edit Payment
+          {editPaymentDialog.payment && (
+            <Typography sx={{ fontSize: '0.78rem', color: '#888', fontWeight: 400, mt: 0.3 }}>
+              Receipt {editPaymentDialog.payment.receiptNo}
+            </Typography>
+          )}
+        </DialogTitle>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <TextField label="Amount *" type="number" value={editPaymentForm.amount}
+              onChange={e => setEditPaymentForm(p => ({ ...p, amount: e.target.value }))}
+              fullWidth size="small"
+              InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+              sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }} />
+            <FormControl fullWidth size="small">
+              <InputLabel>Payment Mode</InputLabel>
+              <Select value={editPaymentForm.paymentMode} label="Payment Mode"
+                onChange={e => setEditPaymentForm(p => ({ ...p, paymentMode: e.target.value }))}
+                sx={{ borderRadius: '10px' }}>
+                {PAY_MODES.map(m => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+              </Select>
+            </FormControl>
+            <TextField label="Note (optional)" value={editPaymentForm.note}
+              onChange={e => setEditPaymentForm(p => ({ ...p, note: e.target.value }))}
+              fullWidth size="small"
+              sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }} />
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, borderTop: '1px solid #f0e6d3', pt: 1.5 }}>
+          <Button onClick={() => setEditPaymentDialog({ open: false, payment: null })}
+            sx={{ textTransform: 'none', color: '#888' }}>Cancel</Button>
+          <Button variant="contained" onClick={handleUpdatePayment} disabled={saving}
+            sx={{ bgcolor: '#e65100', '&:hover': { bgcolor: '#bf360c' }, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
+            {saving ? <CircularProgress size={18} color="inherit" /> : 'Save Changes'}
+          </Button>
         </DialogActions>
       </Dialog>
 
