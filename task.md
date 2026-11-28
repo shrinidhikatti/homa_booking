@@ -5,7 +5,7 @@ Tick a task off (`[x]`) when done and add a line to the change log in `booking-h
 
 ## 🔴 Urgent
 
-- [ ] **Extend booking date window past 2026-12-31.**
+- [x] **Extend booking date window past 2026-12-31.** *(done 2026-11-28: now rolling, ends 31 Dec of current year + 2)*
   `src/config/constants.js` sets `BOOKING_END_DATE = new Date('2026-12-31')`, which is used as the `maxDate` of the date picker in `BookingForm.js` and by `isDateInRange` in `BookingCalendar.js`. From January 2027 no new bookings can be made.
   Fix: make it rolling (for example today + 2 years), or set it to a later date.
 

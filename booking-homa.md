@@ -121,11 +121,11 @@ Header: two round photos, title, role caption, Refresh button, Settings button (
 | Tab | Admin idx | Bhadaji idx | Purohit |
 |---|---|---|---|
 | Calendar | 0 | 0 | 0 |
-| Klesha Nashana Kriya | 1 | – | – |
+| Students & Fees | 1 | – | – |
 | Class Enquiries | 2 | – | – |
 | Walk-in Ramdev Galli | 3 | 1 | – |
 | Walk-in Airport Road | 4 | 2 | – |
-| Students & Fees | 5 | – | – |
+| Klesha Nashana Kriya | 5 | – | – |
 
 ⚠️ Panels render with `currentTab === N` checks, and the Bhadaji indices are shifted. **When adding or removing a tab, update both the `<Tab>` list and every `currentTab === …` condition.**
 
@@ -148,7 +148,7 @@ Behaviour:
 - Homa list comes from `HOMA_TYPES` in `constants.js` (multi-select plus custom names). Sankalpa list comes from `SANKALPA_TYPES`. **To add or rename a homa or sankalpa, edit `constants.js`.**
 - `remainingAmount = total − advance` is auto-calculated in the form. Validation requires name, a 10-digit phone, at least 1 homa, a slot, total > 0, and advance ≤ total.
 - A slot-clash warning is shown if another booking has the same date and the same slot text.
-- **Date range limited by `BOOKING_START_DATE = 2025-12-01` and `BOOKING_END_DATE = 2026-12-31`** (used by the form's date picker min/max and `isDateInRange` in the calendar). ⚠️ This range must be extended for 2027 bookings.
+- **Date range:** `BOOKING_START_DATE = 2025-12-01` (fixed) and `BOOKING_END_DATE` = **31 Dec of current year + 2 (rolling)**. Used by the form's date picker min/max and `isDateInRange` in the calendar.
 - If a booking is created with status `booked`, or its status changes to `booked`, a WhatsApp confirmation is sent (see §8).
 - Purohits come from Firestore `purohits`; if that collection is empty, `DEFAULT_PUROHITS` (Vikas Joshi, Nagaraj Hiremath, Dilip Kulkarni) is used.
 - `getAllBookings()` loads **every** booking at startup, and filtering is done client-side.
@@ -172,13 +172,19 @@ Behaviour:
 
 ### 7.5 Students & Fees (`StudentFeeTab.js`, `services/studentFeeService.js`)
 Sub-tabs: **Students · Reports · Batches**.
-- **Collection `students`**: `studentCode (AVJ-YYYY-NNN), year, name, mobile, course, batch (batch name string), joiningDate, totalFee, amountPaid, pendingBalance, status ('active'|'completed'|'dropped'), notes (editable "Remarks" in table), courierSent, lmsCredentialsSent, createdAt, updatedAt`.
+- **Collection `students`**: `studentCode (AVJ-YYYY-NNN), year, name, mobile, course, batch (batch name string), joiningDate, totalFee, amountPaid, pendingBalance, status ('active'|'completed'|'dropped'), notes (editable "Remarks" in table), notesPrinted, packed, courierSent, lmsCredentialsSent, kitGiven, createdAt, updatedAt`.
 - **Subcollection `students/{id}/payments`**: `amount, paymentMode ('Cash'|'UPI'|'Bank Transfer'), paymentDate, note, receiptNo (RCP-YYYY-last6digitsOfTimestamp), recordedAt`.
-- **Collection `studentBatches`**: `name, course, startDate, createdAt`.
+- **Collection `studentBatches`**: `name, course, startDate, batchType ('online'|'offline'), createdAt, updatedAt`.
+  - Students link to a batch **by name** (`students.batch` = batch name). `updateBatch` renames atomically: it also rewrites `batch` on every linked student. Batch names must be unique (enforced in the UI).
+  - Batches with no `batchType` (created before Nov 2026) are treated as **online**. Students with no batch also get the online ticks.
+  - Batches can be created **and edited** (Edit button on the batch card and in the batch detail view).
 - `amountPaid` and `pendingBalance` are **running totals stored on the student**. `addPayment`, `updatePayment` (adjusts by the difference) and `deletePayment` keep them in sync. If a total looks wrong, recompute it from the payments subcollection.
 - An initial payment can be entered when adding a student. "Save" and "Save & Print Receipt" are separate buttons. The print window is opened *before* the async save to avoid popup blockers (`printReceipt` / `buildReceiptHTML`).
 - Payment History dialog: delete or **Edit Payment** (fix wrong amounts).
-- Fulfilment checkboxes: ticking `courierSent` sends WhatsApp template `courier_dispatched_book_kit`; ticking `lmsCredentialsSent` sends `lms_psswd`. Both use the header image from `settings.courierHeaderImageUrl`.
+- **Fulfilment ticks depend on the batch type** (one "Fulfilment" column; `FulfillmentTicks` component):
+  - **Online:** Notes Printed (`notesPrinted`), Packed (`packed`), Courier (`courierSent`, sends WhatsApp `courier_dispatched_book_kit`), LMS (`lmsCredentialsSent`, sends `lms_psswd`). Both templates use the header image from `settings.courierHeaderImageUrl`.
+  - **Offline** (Yantra Class, one-day workshops): **Fully Paid** (automatic and read-only: ticked when `pendingBalance <= 0`, not stored) + **Kit Given** (`kitGiven`, no WhatsApp).
+  - Ticks are hidden, not deleted: switching a batch's type keeps the stored values of the other type's ticks.
 - Call and WhatsApp buttons (`ContactButtons`) appear in the student tables.
 - Exports: Students Excel, Pending Fees Excel, Fulfilment Excel, **Batch-wise Excel** (one sheet per batch), **Batch PDF** (`exportBatchPDF` in `exportUtils.js`).
 
@@ -234,7 +240,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 ## 10. Known gotchas / tech debt (check before promising things)
 
 1. **Security:** no real auth. Passwords are in the client bundle, Firestore is fully open, and the MSG91 key in `settings` is readable by anyone who has the Firebase config. Proper fix: Firebase Auth plus rules.
-2. **Booking date window ends 2026-12-31** (`constants.js`). Extend it, or make it rolling.
+2. ~~Booking date window ended 2026-12-31~~. Fixed: it is now rolling (current year + 2).
 3. **Tab indices** are hard-coded and role-shifted (§6).
 4. **Service worker cache** can serve stale builds (§3).
 5. `studentCode` = count of students in that year + 1. Deleting a student can lead to a **duplicate code** later.
@@ -260,6 +266,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 | New office for walk-ins | Add `<Tab>` + `<WalkInTab office="…"/>` in `Dashboard.js` (fix indices) |
 | Course / batch options | `ClassEnquiryTab.js` and `StudentFeeTab.js` (both have their own `COURSES`) |
 | Payment modes (students) | `PAY_MODES` in `StudentFeeTab.js` |
+| Tick marks for online/offline batches | `ONLINE_TICKS` / `FulfillmentTicks` in `StudentFeeTab.js` (+ `exportFulfillmentExcel`) |
 | "Payment received by" options (bookings) | `PAYMENT_RECEIVED_BY` in `constants.js` |
 | Receipt design | `buildReceiptHTML` in `StudentFeeTab.js` |
 | Excel/PDF report layout | `src/utils/exportUtils.js` (or inline XLSX code in `StudentFeeTab.js`) |
@@ -282,7 +289,11 @@ Newest first. Add a line for every client request.
 
 | Date | Change |
 |---|---|
-| 2026-11-28 | Created this context file |
+| 2026-11-29 | Tab order: Students & Fees moved next to Calendar (idx 1), Klesha Nashana Kriya moved to last (idx 5) |
+| 2026-11-29 | Online/Offline batch type: online = Notes/Packed/Courier/LMS ticks, offline = Fully Paid (auto) + Kit Given; batch edit with safe rename; type shown in dropdown, Excel, PDF |
+| 2026-11-29 | Client asked for venue in WhatsApp: code already sends venue as {{4}} in `homa_booking_confirmation` / `homa_booking_reminder`; template text being edited in MSG91 by the developer |
+| 2026-11-28 | Booking date limit made rolling (`BOOKING_END_DATE` = 31 Dec, current year + 2) |
+| 2026-11-28 | Created this context file; added task.md |
 | (git) `5d17992` | Edit Payment option for mis-entered student payments |
 | `ac3b91a` / `cd5e4b9` | Batch-wise PDF report and batch-wise Excel report (Students → Reports) |
 | `4695024` / `65fa373` | LMS credentials template renamed to `lms_psswd` with header image |

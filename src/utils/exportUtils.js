@@ -501,7 +501,8 @@ export const exportBatchPDF = (batch, students) => {
   const startText = batch.startDate
     ? format(new Date(batch.startDate), 'dd MMM yyyy')
     : null;
-  const metaLine = [courseText, startText ? `Starts ${startText}` : null].filter(Boolean).join('   |   ');
+  const typeText = batch.batchType === 'offline' ? 'Offline' : 'Online';
+  const metaLine = [courseText, typeText, startText ? `Starts ${startText}` : null].filter(Boolean).join('   |   ');
   if (metaLine) doc.text(metaLine, 14, 42);
   doc.text(`Generated: ${format(new Date(), 'dd MMM yyyy, hh:mm a')}   |   Total students: ${students.length}`, 14, 48);
 

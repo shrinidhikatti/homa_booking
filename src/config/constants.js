@@ -84,7 +84,8 @@ export const DEFAULT_PUROHITS = [
 
 // Date range for bookings
 export const BOOKING_START_DATE = new Date('2025-12-01');
-export const BOOKING_END_DATE = new Date('2026-12-31');
+// Rolling window: always allow bookings up to 31 Dec, two years ahead
+export const BOOKING_END_DATE = new Date(new Date().getFullYear() + 2, 11, 31, 23, 59, 59);
 
 // User roles
 export const USER_ROLES = {

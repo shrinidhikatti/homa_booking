@@ -1,6 +1,6 @@
 import {
   collection, addDoc, updateDoc, deleteDoc, doc,
-  getDocs, getDoc, query, orderBy, where, Timestamp
+  getDocs, getDoc, query, orderBy, where, Timestamp, writeBatch
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
@@ -141,6 +141,23 @@ export const createBatch = async (data) => {
     createdAt: Timestamp.now(),
   });
   return { id: ref.id, ...data };
+};
+
+// Students link to a batch by its name, so a rename must move them too —
+// done in one atomic write so no student is left pointing at the old name.
+export const updateBatch = async (id, oldName, data) => {
+  const wb = writeBatch(db);
+  wb.update(doc(db, BATCHES, id), { ...data, updatedAt: Timestamp.now() });
+
+  let movedStudents = 0;
+  if (data.name && data.name !== oldName) {
+    const snap = await getDocs(query(collection(db, STUDENTS), where('batch', '==', oldName)));
+    snap.docs.forEach(d => wb.update(d.ref, { batch: data.name, updatedAt: Timestamp.now() }));
+    movedStudents = snap.size;
+  }
+
+  await wb.commit();
+  return { id, ...data, movedStudents };
 };
 
 export const deleteBatch = async (id) => {

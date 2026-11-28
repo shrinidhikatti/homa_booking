@@ -16,7 +16,7 @@ import * as XLSX from 'xlsx';
 import {
   createStudent, updateStudent, deleteStudent, getAllStudents,
   addPayment, deletePayment, updatePayment, getPayments,
-  getAllBatches, createBatch
+  getAllBatches, createBatch, updateBatch
 } from '../services/studentFeeService';
 import { sendCourierDispatchedNotice, sendLmsCredentialsNotice } from '../services/msg91Service';
 import { exportBatchPDF } from '../utils/exportUtils';
@@ -28,6 +28,10 @@ const COURSES = [
   { value: 'both',      label: 'Both (Astrology & Vastu)' },
 ];
 const PAY_MODES = ['Cash', 'UPI', 'Bank Transfer'];
+const BATCH_TYPES = [
+  { value: 'online',  label: 'Online' },
+  { value: 'offline', label: 'Offline (e.g. Yantra Class, workshop)' },
+];
 const STATUS_OPTIONS = ['active', 'completed', 'dropped'];
 
 const fmtCurrency = (v) => `₹${Number(v || 0).toLocaleString('en-IN')}`;
@@ -75,6 +79,47 @@ const RemarksField = ({ student, onSave }) => {
     />
   );
 };
+
+// Tick marks depend on the batch type. Online: study-material fulfilment.
+// Offline (one-day events): Fully Paid (automatic from fees) + Kit Given.
+const ONLINE_TICKS = [
+  { field: 'notesPrinted',       label: 'Notes',   color: '#e65100', tip: 'Notes Printed' },
+  { field: 'packed',             label: 'Packed',  color: '#e65100', tip: 'Packed' },
+  { field: 'courierSent',        label: 'Courier', color: '#2E7D32', tip: 'Courier Dispatched — ticking sends a WhatsApp update to the client' },
+  { field: 'lmsCredentialsSent', label: 'LMS',     color: '#1565C0', tip: 'LMS Credentials Sent — ticking sends a WhatsApp update to the client' },
+];
+
+const isFullyPaid = (s) => (s.pendingBalance || 0) <= 0;
+
+const Tick = ({ label, tip, checked, color, onChange, disabled }) => (
+  <Tooltip title={tip}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 44 }}>
+      <Checkbox size="small" checked={checked} onChange={onChange} disabled={disabled}
+        sx={{ p: 0.5, color: '#bbb', '&.Mui-checked': { color }, '&.Mui-disabled.Mui-checked': { color } }} />
+      <Typography sx={{ fontSize: '0.62rem', color: '#888', lineHeight: 1, whiteSpace: 'nowrap' }}>{label}</Typography>
+    </Box>
+  </Tooltip>
+);
+
+const FulfillmentTicks = ({ student, batchType, onToggle }) => (
+  <Box sx={{ display: 'flex', gap: 0.25 }}>
+    {batchType === 'offline' ? (
+      <>
+        <Tick label="Fully Paid" checked={isFullyPaid(student)} color="#2E7D32" disabled
+          tip="Ticked automatically when the pending balance is ₹0" />
+        <Tick label="Kit Given" checked={!!student.kitGiven} color="#e65100"
+          tip="Kit Given" onChange={() => onToggle(student, 'kitGiven')} />
+      </>
+    ) : (
+      ONLINE_TICKS.map(t => (
+        <Tick key={t.field} label={t.label} tip={t.tip} color={t.color}
+          checked={!!student[t.field]} onChange={() => onToggle(student, t.field)} />
+      ))
+    )}
+  </Box>
+);
+
+const emptyBatch = { name: '', course: 'astrology', startDate: '', batchType: '' };
 
 const emptyStudent = {
   name: '', mobile: '', course: 'astrology', batch: '',
@@ -208,8 +253,8 @@ const StudentFeeTab = () => {
   const [editPaymentDialog, setEditPaymentDialog] = useState({ open: false, payment: null });
   const [editPaymentForm, setEditPaymentForm] = useState({ amount: '', paymentMode: 'Cash', note: '' });
 
-  const [batchDialog, setBatchDialog] = useState(false);
-  const [batchForm, setBatchForm]     = useState({ name: '', course: 'astrology', startDate: '' });
+  const [batchDialog, setBatchDialog] = useState({ open: false, editing: null });
+  const [batchForm, setBatchForm]     = useState(emptyBatch);
 
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, type: '', id: null, extra: null });
   const [saving, setSaving] = useState(false);
@@ -241,6 +286,9 @@ const StudentFeeTab = () => {
   const totalCollected = students.reduce((a, s) => a + (s.amountPaid || 0), 0);
   const totalPending   = students.reduce((a, s) => a + (s.pendingBalance || 0), 0);
   const activeCount    = students.filter(s => s.status === 'active').length;
+  // Batches saved before the online/offline split have no batchType → online.
+  // Students with no batch also get the online ticks (as before).
+  const batchTypeOf = (s) => batches.find(b => b.name === s.batch)?.batchType || 'online';
 
   // ── Student CRUD ──────────────────────────────────────────────────────────
   const openAddStudent = () => {
@@ -462,17 +510,51 @@ const StudentFeeTab = () => {
   };
 
   // ── Batch ─────────────────────────────────────────────────────────────────
+  const openNewBatch = () => {
+    setBatchForm(emptyBatch);
+    setBatchDialog({ open: true, editing: null });
+  };
+
+  const openEditBatch = (b) => {
+    setBatchForm({
+      name: b.name || '',
+      course: b.course || 'astrology',
+      startDate: b.startDate || '',
+      batchType: b.batchType || 'online',
+    });
+    setBatchDialog({ open: true, editing: b });
+  };
+
   const handleSaveBatch = async () => {
-    if (!batchForm.name.trim()) return;
+    const name = batchForm.name.trim();
+    if (!name || !batchForm.batchType) return;
+    const editing = batchDialog.editing;
+    // Students link by batch name, so names must stay unique
+    if (batches.some(b => b.name === name && b.id !== editing?.id)) {
+      toast('A batch with this name already exists', 'error');
+      return;
+    }
     setSaving(true);
     try {
-      const b = await createBatch(batchForm);
-      setBatches(prev => [b, ...prev]);
-      setBatchForm({ name: '', course: 'astrology', startDate: '' });
-      setBatchDialog(false);
-      toast('Batch created');
+      const data = { ...batchForm, name };
+      if (editing) {
+        const { movedStudents } = await updateBatch(editing.id, editing.name, data);
+        const updated = { ...editing, ...data };
+        setBatches(prev => prev.map(b => b.id === editing.id ? updated : b));
+        if (name !== editing.name) {
+          setStudents(prev => prev.map(s => s.batch === editing.name ? { ...s, batch: name } : s));
+        }
+        if (batchDetail.batch?.id === editing.id) setBatchDetail({ open: true, batch: updated });
+        toast(movedStudents ? `Batch updated — ${movedStudents} student(s) moved to the new name` : 'Batch updated');
+      } else {
+        const b = await createBatch(data);
+        setBatches(prev => [b, ...prev]);
+        toast('Batch created');
+      }
+      setBatchForm(emptyBatch);
+      setBatchDialog({ open: false, editing: null });
     } catch {
-      toast('Failed to create batch', 'error');
+      toast(editing ? 'Failed to update batch' : 'Failed to create batch', 'error');
     } finally {
       setSaving(false);
     }
@@ -517,17 +599,24 @@ const StudentFeeTab = () => {
   };
 
   const exportFulfillmentExcel = () => {
-    const rows = students.map(s => ({
-      'Student ID':          s.studentCode,
-      'Name':                s.name,
-      'Mobile':              s.mobile,
-      'Course':              courseLabel(s.course),
-      'Batch':               s.batch || '',
-      'Notes Printed':       s.notesPrinted ? 'Yes' : 'No',
-      'Packed':              s.packed ? 'Yes' : 'No',
-      'Courier Dispatched':  s.courierSent ? 'Yes' : 'No',
-      'LMS Credentials Sent': s.lmsCredentialsSent ? 'Yes' : 'No',
-    }));
+    const yn = (v) => (v ? 'Yes' : 'No');
+    const rows = students.map(s => {
+      const online = batchTypeOf(s) === 'online';
+      return {
+        'Student ID':           s.studentCode,
+        'Name':                 s.name,
+        'Mobile':               s.mobile,
+        'Course':               courseLabel(s.course),
+        'Batch':                s.batch || '',
+        'Batch Type':           online ? 'Online' : 'Offline',
+        'Notes Printed':        online ? yn(s.notesPrinted) : '—',
+        'Packed':               online ? yn(s.packed) : '—',
+        'Courier Dispatched':   online ? yn(s.courierSent) : '—',
+        'LMS Credentials Sent': online ? yn(s.lmsCredentialsSent) : '—',
+        'Fully Paid':           online ? '—' : yn(isFullyPaid(s)),
+        'Kit Given':            online ? '—' : yn(s.kitGiven),
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Fulfillment Status');
@@ -579,7 +668,7 @@ const StudentFeeTab = () => {
   const handleDownloadBatchPdf = (batch) => {
     setBatchPdfMenuAnchor(null);
     const batchStudents = students.filter(s => s.batch === batch.name);
-    exportBatchPDF(batch, batchStudents);
+    exportBatchPDF({ ...batch, batchType: batch.batchType || 'online' }, batchStudents);
   };
 
   // ── Chip Colours ──────────────────────────────────────────────────────────
@@ -601,6 +690,12 @@ const StudentFeeTab = () => {
     };
     const s = map[c] || map.astrology;
     return <Chip label={courseLabel(c)} size="small" sx={{ bgcolor: s.bg, color: s.color, fontWeight: 600, fontSize: '0.7rem' }} />;
+  };
+
+  const batchTypeChip = (type) => {
+    const offline = type === 'offline';
+    return <Chip label={offline ? 'Offline' : 'Online'} size="small"
+      sx={{ bgcolor: offline ? '#FFF3E0' : '#E3F2FD', color: offline ? '#E65100' : '#1565C0', fontWeight: 600, fontSize: '0.68rem', height: 20 }} />;
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -668,7 +763,7 @@ const StudentFeeTab = () => {
         )}
         {subTab === 2 && (
           <Button variant="contained" startIcon={<Add />} size="small"
-            onClick={() => setBatchDialog(true)}
+            onClick={openNewBatch}
             sx={{ bgcolor: '#e65100', '&:hover': { bgcolor: '#bf360c' }, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
             New Batch
           </Button>
@@ -704,7 +799,7 @@ const StudentFeeTab = () => {
               <Table size="small">
                 <TableHead>
                   <TableRow sx={{ bgcolor: '#fff8f0' }}>
-                    {['ID', 'Name', 'Mobile', 'Course', 'Batch', 'Total Fee', 'Paid', 'Pending', 'Status', 'Notes Printed', 'Packed', 'Courier', 'LMS Sent', 'Contact', 'Remarks', 'Actions'].map(h => (
+                    {['ID', 'Name', 'Mobile', 'Course', 'Batch', 'Total Fee', 'Paid', 'Pending', 'Status', 'Fulfilment', 'Contact', 'Remarks', 'Actions'].map(h => (
                       <TableCell key={h} sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#7c4a03', py: 1.5, whiteSpace: 'nowrap' }}>
                         {h}
                       </TableCell>
@@ -730,33 +825,8 @@ const StudentFeeTab = () => {
                         </Typography>
                       </TableCell>
                       <TableCell>{statusChip(s.status)}</TableCell>
-                      <TableCell padding="checkbox">
-                        <Tooltip title="Notes Printed">
-                          <Checkbox size="small" checked={!!s.notesPrinted}
-                            onChange={() => toggleFulfillment(s, 'notesPrinted')}
-                            sx={{ color: '#bbb', '&.Mui-checked': { color: '#e65100' } }} />
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell padding="checkbox">
-                        <Tooltip title="Packed">
-                          <Checkbox size="small" checked={!!s.packed}
-                            onChange={() => toggleFulfillment(s, 'packed')}
-                            sx={{ color: '#bbb', '&.Mui-checked': { color: '#e65100' } }} />
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell padding="checkbox">
-                        <Tooltip title="Courier Dispatched — ticking sends a WhatsApp update to the client">
-                          <Checkbox size="small" checked={!!s.courierSent}
-                            onChange={() => toggleFulfillment(s, 'courierSent')}
-                            sx={{ color: '#bbb', '&.Mui-checked': { color: '#2E7D32' } }} />
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell padding="checkbox">
-                        <Tooltip title="LMS Credentials Sent — ticking sends a WhatsApp update to the client">
-                          <Checkbox size="small" checked={!!s.lmsCredentialsSent}
-                            onChange={() => toggleFulfillment(s, 'lmsCredentialsSent')}
-                            sx={{ color: '#bbb', '&.Mui-checked': { color: '#1565C0' } }} />
-                        </Tooltip>
+                      <TableCell>
+                        <FulfillmentTicks student={s} batchType={batchTypeOf(s)} onToggle={toggleFulfillment} />
                       </TableCell>
                       <TableCell>
                         <ContactButtons mobile={s.mobile} />
@@ -797,7 +867,7 @@ const StudentFeeTab = () => {
                   ))}
                   {filtered.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={16} sx={{ textAlign: 'center', py: 4, color: '#999' }}>
+                      <TableCell colSpan={13} sx={{ textAlign: 'center', py: 4, color: '#999' }}>
                         {search ? 'No students match your search.' : 'No students added yet.'}
                       </TableCell>
                     </TableRow>
@@ -878,9 +948,17 @@ const StudentFeeTab = () => {
                 Back to Batches
               </Button>
               <Box sx={{ mb: 2 }}>
-                <Typography sx={{ fontWeight: 700, fontSize: '1.1rem', color: '#3d2e1e' }}>
-                  {batchDetail.batch.name}
-                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: '1.1rem', color: '#3d2e1e' }}>
+                    {batchDetail.batch.name}
+                  </Typography>
+                  {batchTypeChip(batchDetail.batch.batchType)}
+                  <Button size="small" startIcon={<Edit sx={{ fontSize: 16 }} />}
+                    onClick={() => openEditBatch(batchDetail.batch)}
+                    sx={{ textTransform: 'none', color: '#e65100', fontWeight: 600 }}>
+                    Edit Batch
+                  </Button>
+                </Box>
                 <Typography sx={{ fontSize: '0.8rem', color: '#888' }}>
                   {courseLabel(batchDetail.batch.course)}
                   {batchDetail.batch.startDate && ` · Starts ${new Date(batchDetail.batch.startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`}
@@ -902,7 +980,7 @@ const StudentFeeTab = () => {
                       <Table size="small">
                         <TableHead>
                           <TableRow sx={{ bgcolor: '#fff8f0' }}>
-                            {['ID', 'Name', 'Mobile', 'Total Fee', 'Paid', 'Pending', 'Status', 'Notes Printed', 'Packed', 'Courier', 'LMS Sent', 'Contact', 'Remarks'].map(h => (
+                            {['ID', 'Name', 'Mobile', 'Total Fee', 'Paid', 'Pending', 'Status', 'Fulfilment', 'Contact', 'Remarks'].map(h => (
                               <TableCell key={h} sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#7c4a03', py: 1.2, whiteSpace: 'nowrap' }}>
                                 {h}
                               </TableCell>
@@ -919,33 +997,8 @@ const StudentFeeTab = () => {
                               <TableCell sx={{ fontSize: '0.78rem', color: '#2E7D32' }}>{fmtCurrency(s.amountPaid)}</TableCell>
                               <TableCell sx={{ fontSize: '0.78rem', color: s.pendingBalance > 0 ? '#c62828' : '#888' }}>{fmtCurrency(s.pendingBalance)}</TableCell>
                               <TableCell>{statusChip(s.status)}</TableCell>
-                              <TableCell padding="checkbox">
-                                <Tooltip title="Notes Printed">
-                                  <Checkbox size="small" checked={!!s.notesPrinted}
-                                    onChange={() => toggleFulfillment(s, 'notesPrinted')}
-                                    sx={{ color: '#bbb', '&.Mui-checked': { color: '#e65100' } }} />
-                                </Tooltip>
-                              </TableCell>
-                              <TableCell padding="checkbox">
-                                <Tooltip title="Packed">
-                                  <Checkbox size="small" checked={!!s.packed}
-                                    onChange={() => toggleFulfillment(s, 'packed')}
-                                    sx={{ color: '#bbb', '&.Mui-checked': { color: '#e65100' } }} />
-                                </Tooltip>
-                              </TableCell>
-                              <TableCell padding="checkbox">
-                                <Tooltip title="Courier Dispatched — ticking sends a WhatsApp update to the client">
-                                  <Checkbox size="small" checked={!!s.courierSent}
-                                    onChange={() => toggleFulfillment(s, 'courierSent')}
-                                    sx={{ color: '#bbb', '&.Mui-checked': { color: '#2E7D32' } }} />
-                                </Tooltip>
-                              </TableCell>
-                              <TableCell padding="checkbox">
-                                <Tooltip title="LMS Credentials Sent — ticking sends a WhatsApp update to the client">
-                                  <Checkbox size="small" checked={!!s.lmsCredentialsSent}
-                                    onChange={() => toggleFulfillment(s, 'lmsCredentialsSent')}
-                                    sx={{ color: '#bbb', '&.Mui-checked': { color: '#1565C0' } }} />
-                                </Tooltip>
+                              <TableCell>
+                                <FulfillmentTicks student={s} batchType={batchTypeOf(s)} onToggle={toggleFulfillment} />
                               </TableCell>
                               <TableCell>
                                 <ContactButtons mobile={s.mobile} />
@@ -1010,12 +1063,21 @@ const StudentFeeTab = () => {
                       bgcolor: '#fff8f0', border: '1px solid #ffd580', borderRadius: '10px', px: 2, py: 1,
                       '&:hover': { bgcolor: '#fff2de', borderColor: '#e65100' } }}>
                       <Box>
-                        <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#3d2e1e' }}>{b.name}</Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                          <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#3d2e1e' }}>{b.name}</Typography>
+                          {batchTypeChip(b.batchType)}
+                        </Box>
                         <Typography sx={{ fontSize: '0.72rem', color: '#888' }}>
                           {courseLabel(b.course)}
                           {b.startDate && ` · Starts ${new Date(b.startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`}
                         </Typography>
                       </Box>
+                      <Tooltip title="Edit batch">
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); openEditBatch(b); }}
+                          sx={{ color: '#e65100', ml: 0.5 }}>
+                          <Edit sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Tooltip>
                     </Box>
                   ))}
                 </Box>
@@ -1064,7 +1126,12 @@ const StudentFeeTab = () => {
                   sx={{ borderRadius: '10px' }}>
                   <MenuItem value="">— None —</MenuItem>
                   {batches.filter(b => b.course === studentForm.course || studentForm.course === 'both').map(b => (
-                    <MenuItem key={b.id} value={b.name}>{b.name}</MenuItem>
+                    <MenuItem key={b.id} value={b.name}>
+                      {b.name}
+                      <Typography component="span" sx={{ color: '#999', fontSize: '0.75rem', ml: 1 }}>
+                        ({b.batchType === 'offline' ? 'Offline' : 'Online'})
+                      </Typography>
+                    </MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -1358,10 +1425,10 @@ const StudentFeeTab = () => {
       </Dialog>
 
       {/* Add Batch */}
-      <Dialog open={batchDialog} onClose={() => setBatchDialog(false)}
+      <Dialog open={batchDialog.open} onClose={() => setBatchDialog({ open: false, editing: null })}
         maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '16px' } }}>
         <DialogTitle sx={{ fontWeight: 700, color: '#3d2e1e', borderBottom: '1px solid #f0e6d3' }}>
-          Create New Batch
+          {batchDialog.editing ? 'Edit Batch' : 'Create New Batch'}
         </DialogTitle>
         <DialogContent sx={{ pt: 2.5 }}>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1377,6 +1444,22 @@ const StudentFeeTab = () => {
                 {COURSES.map(c => <MenuItem key={c.value} value={c.value}>{c.label}</MenuItem>)}
               </Select>
             </FormControl>
+            <FormControl fullWidth size="small" required>
+              <InputLabel>Batch Type *</InputLabel>
+              <Select value={batchForm.batchType} label="Batch Type *"
+                onChange={e => setBatchForm(p => ({ ...p, batchType: e.target.value }))}
+                sx={{ borderRadius: '10px' }}>
+                {BATCH_TYPES.map(t => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
+              </Select>
+            </FormControl>
+            <Typography sx={{ fontSize: '0.72rem', color: '#888', mt: -1 }}>
+              Online: Notes / Packed / Courier / LMS ticks. Offline: Fully Paid (automatic) + Kit Given.
+            </Typography>
+            {batchDialog.editing && batchForm.name.trim() !== batchDialog.editing.name && (
+              <Alert severity="info" sx={{ fontSize: '0.75rem', py: 0 }}>
+                Renaming will also move all students of this batch to the new name.
+              </Alert>
+            )}
             <TextField label="Start Date" type="date" value={batchForm.startDate}
               onChange={e => setBatchForm(p => ({ ...p, startDate: e.target.value }))}
               fullWidth size="small" InputLabelProps={{ shrink: true }}
@@ -1384,10 +1467,10 @@ const StudentFeeTab = () => {
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, borderTop: '1px solid #f0e6d3', pt: 1.5 }}>
-          <Button onClick={() => setBatchDialog(false)} sx={{ textTransform: 'none', color: '#888' }}>Cancel</Button>
-          <Button variant="contained" onClick={handleSaveBatch} disabled={saving || !batchForm.name.trim()}
+          <Button onClick={() => setBatchDialog({ open: false, editing: null })} sx={{ textTransform: 'none', color: '#888' }}>Cancel</Button>
+          <Button variant="contained" onClick={handleSaveBatch} disabled={saving || !batchForm.name.trim() || !batchForm.batchType}
             sx={{ bgcolor: '#e65100', '&:hover': { bgcolor: '#bf360c' }, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}>
-            {saving ? <CircularProgress size={18} color="inherit" /> : 'Create Batch'}
+            {saving ? <CircularProgress size={18} color="inherit" /> : (batchDialog.editing ? 'Save Changes' : 'Create Batch')}
           </Button>
         </DialogActions>
       </Dialog>
