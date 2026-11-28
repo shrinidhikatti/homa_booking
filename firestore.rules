@@ -11,8 +11,49 @@ service cloud.firestore {
     // Purohits collection
     match /purohits/{purohitId} {
       allow read, write: if true; // For development
-      // For production, use authentication:
-      // allow read, write: if request.auth != null;
+    }
+
+    // Klesha Nashana Kriya bookings
+    match /kleshaBookings/{bookingId} {
+      allow read, write: if true; // For development
+    }
+
+    // Class enquiries
+    match /classEnquiries/{enquiryId} {
+      allow read, write: if true; // For development
+    }
+
+    // Time slots
+    match /timeSlots/{slotId} {
+      allow read, write: if true; // For development
+    }
+
+    // App settings (MSG91 keys, WhatsApp number, etc.)
+    match /settings/{settingId} {
+      allow read, write: if true; // For development
+    }
+
+    // Walk-in entries
+    match /walkIns/{walkInId} {
+      allow read, write: if true; // For development
+    }
+
+    // Incoming/outgoing WhatsApp chat messages
+    match /incomingMessages/{messageId} {
+      allow read, write: if true; // For development
+    }
+
+    // Students & Fees
+    match /students/{studentId} {
+      allow read, write: if true; // For development
+
+      match /payments/{paymentId} {
+        allow read, write: if true; // For development
+      }
+    }
+
+    match /studentBatches/{batchId} {
+      allow read, write: if true; // For development
     }
   }
 }

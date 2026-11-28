@@ -1,0 +1,299 @@
+# booking-homa.md — Project Context (read this first)
+
+> Quick-start reference for the **Homa Booking / AstroVastu** admin app.
+> Read this before touching code so the full codebase doesn't need re-reading.
+> **Keep it updated:** after every client change, add a line to the [Change Log](#13-change-log) and fix any section that changed.
+
+Last full review: **2026-11-28** (commit `5d17992`, branch `devmain`)
+
+---
+
+## 1. What this app is
+
+An internal admin web app (PWA) for **Shri V M Joshi Vastu & Astrologer** (Astro Vastu, Belagavi). Built and maintained by **PrashanviTech** (footer credit).
+
+It manages:
+1. **Homa/Havana bookings**: calendar, payments, purohit assignment, WhatsApp confirmations and reminders
+2. **Klesha Nashana Kriya**: Amavasya-based ritual bookings
+3. **Class Enquiries**: Astrology/Vastu course leads
+4. **Walk-ins**: two offices (Ramdev Galli, Airport Road), auto WhatsApp welcome, two-way WhatsApp chat
+5. **Students & Fees**: enrolled students, installment payments, receipts, batches, courier/LMS fulfilment
+
+Browser title / PWA name: **AstroVastu**.
+
+---
+
+## 2. Tech stack
+
+| Layer | What |
+|---|---|
+| Frontend | React 18 (Create React App / `react-scripts 5`), MUI v5, `@mui/x-date-pickers` + date-fns v2 |
+| Data | Firebase **Firestore** (project id `homa-booking`), client SDK v10, called directly from components/services |
+| Backend | Firebase **Cloud Functions** (Node 20, `functions/index.js`), used only for WhatsApp (MSG91) |
+| WhatsApp | **MSG91** WhatsApp API. Sender number default `919632691895` |
+| Panchanga | `@ishubhamx/panchangam-js` (location fixed to Belagavi) |
+| Exports | `xlsx` (Excel), `jspdf` + `jspdf-autotable` (PDF) |
+| Charts | `recharts` (Reports page) |
+| Auth | **No Firebase Auth.** Hard-coded users in `Login.js`, session saved in `localStorage` |
+| Routing | None. A single page; tabs are switched with React state |
+
+---
+
+## 3. Run, build, deploy
+
+```bash
+npm install
+npm start                 # dev at http://localhost:3000/booking-homa
+npm run build             # output → ./build
+```
+
+- `package.json` → `"homepage": "/booking-homa"`, so the app is served from a **`/booking-homa/` sub-folder**.
+- `public/.htaccess` → Apache SPA rewrite. The site is hosted on **Apache/cPanel-style hosting**, not Firebase Hosting. The deploy process is to zip `build/` (e.g. `homa_booking_build_20260918_1110.zip`) and upload it to the server's `booking-homa` folder.
+- Header images are hard-coded as `/booking-homa/vmjoshi.jpeg` and `/booking-homa/joshi.jpeg` in `Dashboard.js`.
+- **Cloud Functions:** `firebase deploy --only functions` (from the repo root; `firebase.json` points to `functions/`).
+- **Firestore rules/indexes:** `firebase deploy --only firestore:rules,firestore:indexes`.
+- `build 2/`, `build 3/`, `*.zip`, `*.docx` and invoice PDFs in the root are untracked leftovers and not part of the source.
+
+⚠️ **Service worker is cache-first** (`public/service-worker.js`, `CACHE_NAME = 'astrovastu-v1'`). If users report "changes not showing" after a deploy, bump `CACHE_NAME` (e.g. `astrovastu-v2`) and redeploy, or have them hard-refresh.
+
+---
+
+## 4. Folder map
+
+```
+src/
+  index.js                     React entry + registers service worker
+  App.js                       MUI theme (brown #8B4513 / saffron #FF8C00), login gate
+  config/
+    firebase.js                Firebase init → exports db, auth, app
+    constants.js               HOMA_TYPES, SANKALPA_TYPES, BOOKING_STATUS, DEFAULT_PUROHITS,
+                               BOOKING_START/END_DATE, USER_ROLES, PAYMENT_RECEIVED_BY
+  pages/
+    Dashboard.js               App shell: header, tabs, booking handlers, MSG91 settings dialog
+  components/
+    Login.js                   Split-layout login, hard-coded USERS list
+    BookingCalendar.js         Month grid, bookings per day, optional Panchanga overlay
+    DateBookingsDialog.js      Click a date → list of that day's bookings
+    BookingForm.js             Create/edit homa booking (dialog)
+    BookingList.js             Bookings table (filters, role-based columns, purohit charges)
+    BookingDetails.js          Booking detail dialog (PDF, WhatsApp, call, copy)
+    Reports.js                 Monthly stats + charts + purohit table
+    PurohitPaymentReport.js    Purohit payment report by date range (Excel)
+    KleshaKriyaTab.js          Klesha Nashana Kriya module
+    ClassEnquiryTab.js         Class enquiry module
+    WalkInTab.js               Walk-in module (used twice, once per office)
+    StudentFeeTab.js           Students & Fees module (largest file, ~1400 lines)
+    Footer.js                  "PrashanviTech" footer
+    SlotManagement.js          ⚠ UNUSED (old per-date slot editor)
+  services/                    Firestore CRUD + integrations (see §7)
+  utils/exportUtils.js         All shared Excel/PDF exporters
+functions/index.js             Cloud Functions: sendWhatsApp, receiveWhatsApp, sendDailyReminders
+public/                        index.html, manifest.json, service-worker.js, .htaccess, images
+firestore.rules / firestore.indexes.json / firebase.json / .firebaserc
+```
+
+Other root `.md` files are older planning notes (`integration.md`, `WHATSAPP_INBOX_PLAN.md`, `STUDENT_FEE_SYSTEM.md`, `WHATSAPP_TEMPLATES.md`, etc.). Some are out of date. For example, `WHATSAPP_TEMPLATES.md` lists template names that differ from the ones the code actually uses (§8). **Treat this file as the source of truth.**
+
+---
+
+## 5. Users, roles, login
+
+Defined in `src/components/Login.js` → `USERS` array (username/password are plain text in client code).
+
+| Username | Role (`USER_ROLES`) | Sees |
+|---|---|---|
+| `vishal` | `admin` | Everything |
+| `bhadaji` | `bhadaji` | Calendar (Calendar/Bookings/Reports) + both Walk-in tabs. **Phone numbers and amounts are hidden** |
+| `vikas` | `purohit` (`purohitId: 'purohit1'`) | Calendar + Bookings only, filtered to his own bookings. Can enter "My Charges" and mark a booking complete |
+
+- Session is stored in `localStorage['homaBookingAuth']` as `{isLoggedIn, role, purohitId, ...}`.
+- **To add a user or change a password:** edit `USERS` in `Login.js`, then rebuild and redeploy.
+- **To add a purohit login:** add a user with `role: USER_ROLES.PUROHIT` and a `purohitId` that matches the purohit's id (the Firestore `purohits` doc id, or `DEFAULT_PUROHITS` id).
+
+---
+
+## 6. Dashboard layout (`src/pages/Dashboard.js`)
+
+Header: two round photos, title, role caption, Refresh button, Settings button (admin only, opens MSG91 settings), Logout button.
+
+### Top tabs (role-dependent, **numeric index based**)
+
+| Tab | Admin idx | Bhadaji idx | Purohit |
+|---|---|---|---|
+| Calendar | 0 | 0 | 0 |
+| Klesha Nashana Kriya | 1 | – | – |
+| Class Enquiries | 2 | – | – |
+| Walk-in Ramdev Galli | 3 | 1 | – |
+| Walk-in Airport Road | 4 | 2 | – |
+| Students & Fees | 5 | – | – |
+
+⚠️ Panels render with `currentTab === N` checks, and the Bhadaji indices are shifted. **When adding or removing a tab, update both the `<Tab>` list and every `currentTab === …` condition.**
+
+### Calendar tab has 3 inner pages (`calendarPage` state)
+`0 = Calendar` (Panchanga toggle switch) · `1 = Bookings` (BookingList + export) · `2 = Reports` (not for purohit).
+
+FAB "+" (admin only) opens a new booking. Booking create/update/delete, purohit charges, mark complete and payment-received-by are all handled in Dashboard and passed down as props.
+
+---
+
+## 7. Modules in detail
+
+### 7.1 Homa bookings
+Files: `BookingForm`, `BookingList`, `BookingDetails`, `BookingCalendar`, `DateBookingsDialog`, `Reports`, `PurohitPaymentReport`, `services/bookingService.js`, `services/notificationService.js`
+
+**Collection `bookings`** fields:
+`clientName, clientPhone (10 digits), selectedHomas[] (ids), homaTypes[] (names incl. custom), customHomaNames[], slot (FREE TEXT, e.g. "10:00 AM - 11:00 AM"), slotDisplay, totalAmount, advanceAmount, remainingAmount, paymentReceivedBy ('vikas'|'new_office'|'old_office'), purohitId, purohitName, purohitCharges, status ('pending'|'booked'|'completed'|'cancelled'), sankalpaType, sankalpa, venueAddress, notes, date (Timestamp), createdAt, updatedAt`
+
+Behaviour:
+- Homa list comes from `HOMA_TYPES` in `constants.js` (multi-select plus custom names). Sankalpa list comes from `SANKALPA_TYPES`. **To add or rename a homa or sankalpa, edit `constants.js`.**
+- `remainingAmount = total − advance` is auto-calculated in the form. Validation requires name, a 10-digit phone, at least 1 homa, a slot, total > 0, and advance ≤ total.
+- A slot-clash warning is shown if another booking has the same date and the same slot text.
+- **Date range limited by `BOOKING_START_DATE = 2025-12-01` and `BOOKING_END_DATE = 2026-12-31`** (used by the form's date picker min/max and `isDateInRange` in the calendar). ⚠️ This range must be extended for 2027 bookings.
+- If a booking is created with status `booked`, or its status changes to `booked`, a WhatsApp confirmation is sent (see §8).
+- Purohits come from Firestore `purohits`; if that collection is empty, `DEFAULT_PUROHITS` (Vikas Joshi, Nagaraj Hiremath, Dilip Kulkarni) is used.
+- `getAllBookings()` loads **every** booking at startup, and filtering is done client-side.
+- Exports: `exportToExcel`, `exportToPDF` (role-aware), `exportBookingDetailsPDF`, monthly report exporters in `exportUtils.js`.
+
+### 7.2 Klesha Nashana Kriya (`KleshaKriyaTab.js`, `services/kleshaService.js`)
+- **Collection `kleshaBookings`**: `clientName, phone, note, paymentStatus ('paid'|'balance'), paymentMode ('cash'|'phonePe'), totalAmount, paidAmount, amavasyaDate (ISO), createdAt, updatedAt`.
+- The next 6 Amavasya dates are computed with `panchangaService.getSpecialDay` (day-by-day scan, then a 25-day skip). The user picks the Amavasya month in the form.
+- WhatsApp is opened via a wa.me link (manual). Excel/PDF export.
+
+### 7.3 Class Enquiries (`ClassEnquiryTab.js`, `services/classEnquiryService.js`)
+- **Collection `classEnquiries`**: `name, phone, course ('astrology'|'vastu'|'both'), batch ('jan_jun'|'jul_dec'|'not_decided'), note, status ('interested'|'joined'|'not_responding')`.
+- `COURSES`, `BATCHES` and `STATUSES` constants are defined **inside the component file**. Filters, inline status change, Excel/PDF export.
+
+### 7.4 Walk-ins (`WalkInTab.js` with prop `office="Ramdev Galli" | "Airport Road"`, `services/walkInService.js`)
+- **Collection `walkIns`**: `clientName, mobileNumber, notes, office, whatsappStatus ('pending'|'sent'|'failed'|'replyReceived'|'replied'), lastReplyText, lastReplyAt, createdAt`.
+- Live list via `onSnapshot`, **limited to the latest 25 entries per office** (`RECENT_LIMIT`). This limit was added to stop runaway Firestore reads, so keep it. Full history is fetched only for Excel export.
+- Requires the composite index `walkIns(office ASC, createdAt DESC)` in `firestore.indexes.json`.
+- On save, the Cloud Function `sendWhatsApp type:'walkin'` sends two templates: `walkinfirst` (name), then `walkinsecond` 5 seconds later.
+- **Chat:** incoming replies arrive through the webhook `receiveWhatsApp` and are stored in `incomingMessages` (matched to the most recent walk-in with that phone). Admin replies from the chat dialog with free text, which only works within 24 hours of the customer's last message. Outgoing messages are also stored in `incomingMessages` with `direction:'outgoing'`.
+
+### 7.5 Students & Fees (`StudentFeeTab.js`, `services/studentFeeService.js`)
+Sub-tabs: **Students · Reports · Batches**.
+- **Collection `students`**: `studentCode (AVJ-YYYY-NNN), year, name, mobile, course, batch (batch name string), joiningDate, totalFee, amountPaid, pendingBalance, status ('active'|'completed'|'dropped'), notes (editable "Remarks" in table), courierSent, lmsCredentialsSent, createdAt, updatedAt`.
+- **Subcollection `students/{id}/payments`**: `amount, paymentMode ('Cash'|'UPI'|'Bank Transfer'), paymentDate, note, receiptNo (RCP-YYYY-last6digitsOfTimestamp), recordedAt`.
+- **Collection `studentBatches`**: `name, course, startDate, createdAt`.
+- `amountPaid` and `pendingBalance` are **running totals stored on the student**. `addPayment`, `updatePayment` (adjusts by the difference) and `deletePayment` keep them in sync. If a total looks wrong, recompute it from the payments subcollection.
+- An initial payment can be entered when adding a student. "Save" and "Save & Print Receipt" are separate buttons. The print window is opened *before* the async save to avoid popup blockers (`printReceipt` / `buildReceiptHTML`).
+- Payment History dialog: delete or **Edit Payment** (fix wrong amounts).
+- Fulfilment checkboxes: ticking `courierSent` sends WhatsApp template `courier_dispatched_book_kit`; ticking `lmsCredentialsSent` sends `lms_psswd`. Both use the header image from `settings.courierHeaderImageUrl`.
+- Call and WhatsApp buttons (`ContactButtons`) appear in the student tables.
+- Exports: Students Excel, Pending Fees Excel, Fulfilment Excel, **Batch-wise Excel** (one sheet per batch), **Batch PDF** (`exportBatchPDF` in `exportUtils.js`).
+
+### 7.6 Panchanga (`services/panchangaService.js`)
+`getPanchanga(date)` returns vara, tithi, nakshatra, yoga, karana, sunrise and sunset for Belagavi (15.8497, 74.4977, 751 m). `getSpecialDay` detects Purnima, Amavasya, Ekadashi, Chaturthi, Pradosha and Angaraki. It is used by the calendar overlay and the Klesha tab.
+
+### 7.7 Settings (`services/settingsService.js`)
+Single doc **`settings/appSettings`**: `msg91AuthKey, whatsappNumber, courierHeaderImageUrl, updatedAt`. Edited from the Settings dialog in the Dashboard header (auth key and number only; `courierHeaderImageUrl` is set directly in Firestore).
+
+---
+
+## 8. WhatsApp / MSG91 flow
+
+All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG91**. The function reads the auth key from `settings/appSettings`.
+
+| `type` sent to function | MSG91 template name | Params | Triggered from |
+|---|---|---|---|
+| `confirmation` | `homa_booking_confirmation` | name, date, slot, venue, balance/"Fully Paid" | Booking saved with status `booked` |
+| `reminder` | `homa_booking_reminder` | name, date, slot, venue, purohit | Daily scheduled function + manual |
+| `walkin` | `walkinfirst` then `walkinsecond` (after 5 s) | name / none | New walk-in |
+| `courier` | `courier_dispatched_book_kit` (+header image) | name | Student `courierSent` ticked |
+| `lms_credentials` | `lms_psswd` (+header image) | name | Student `lmsCredentialsSent` ticked |
+| *(none, `message`)* | free-text session message | — | Walk-in chat reply |
+
+- **Template names must exactly match the ones approved in the MSG91 dashboard.** Language code is `en`. When the client adds a template, add a new `type` branch in `functions/index.js`, a wrapper in `msg91Service.js`, then deploy functions.
+- **Fallback:** if the function fails or MSG91 isn't configured, `notificationService.sendWhatsAppMessage` opens `wa.me` with prefilled text (`sendWhatsAppViaWeb`) for manual sending.
+- ⚠️ `notificationService.sendWhatsAppMessage` decides between confirmation and reminder by checking whether the message text contains `'successfully booked'`. Changing the wording of `generateConfirmationMessage` would break this.
+- **Scheduled `sendDailyReminders`:** runs at 09:00 IST (`30 3 * * *` UTC) for tomorrow's bookings with status `booked` or `pending` (client only).
+- **Webhook `receiveWhatsApp`** (HTTP): configure this function's URL in MSG91 as the inbound webhook. It handles text messages only.
+- `msg91Service.js` also contains older direct-from-browser helpers (`sendWhatsAppTemplate`, `sendBookingConfirmationToClient/Purohit`, bulk reminders using free text). The free-text ones only deliver inside a 24-hour session window.
+
+---
+
+## 9. Firestore collections summary
+
+| Collection | Module |
+|---|---|
+| `bookings` | Homa bookings |
+| `purohits` | Purohit master (falls back to `DEFAULT_PUROHITS`) |
+| `kleshaBookings` | Klesha Nashana Kriya |
+| `classEnquiries` | Class enquiries |
+| `walkIns` | Walk-ins (index: office + createdAt desc) |
+| `incomingMessages` | WhatsApp chat (in + out) |
+| `students` (+ `payments` sub) | Students & Fees |
+| `studentBatches` | Batches |
+| `settings/appSettings` | MSG91 config |
+| `timeSlots` | ⚠ Unused (old slot system; `slotService.js`) |
+
+`firestore.rules`: **every collection is `allow read, write: if true`** (open). The working copy has an uncommitted edit that adds explicit rules for all collections, still open.
+
+---
+
+## 10. Known gotchas / tech debt (check before promising things)
+
+1. **Security:** no real auth. Passwords are in the client bundle, Firestore is fully open, and the MSG91 key in `settings` is readable by anyone who has the Firebase config. Proper fix: Firebase Auth plus rules.
+2. **Booking date window ends 2026-12-31** (`constants.js`). Extend it, or make it rolling.
+3. **Tab indices** are hard-coded and role-shifted (§6).
+4. **Service worker cache** can serve stale builds (§3).
+5. `studentCode` = count of students in that year + 1. Deleting a student can lead to a **duplicate code** later.
+6. `receiptNo` uses the last 6 digits of `Date.now()`. It is unique in practice but not sequential.
+7. Slot is free text. `TIME_SLOTS` is empty, and `SlotManagement.js` / `slotService.js` / `timeSlots` are dead code.
+8. All bookings, students and enquiries are loaded in full on open. Fine at current size; watch Firestore reads if data grows (walk-ins already capped).
+9. The confirmation/reminder choice depends on message wording (§8).
+10. Images use absolute `/booking-homa/...` paths. They break if the hosting folder changes.
+
+---
+
+## 11. "Client asked for X" → where to change
+
+| Request | Edit |
+|---|---|
+| Add/rename a Homa or Sankalpa | `src/config/constants.js` → `HOMA_TYPES` / `SANKALPA_TYPES` |
+| Add a purohit | Firestore `purohits` (or `DEFAULT_PUROHITS`); for a login, also `Login.js` USERS |
+| New login / change password | `src/components/Login.js` → `USERS` |
+| Hide or show something for Bhadaji/Purohit | `isBhadaji` / `isPurohit` checks in `Dashboard.js`, `BookingList.js`, `BookingDetails.js`, `Reports.js`, and `exportUtils.js` (`userRole` param) |
+| New booking field | `BookingForm.js` (initialFormState + UI + validate), `BookingList.js`/`BookingDetails.js` (display), `exportUtils.js` (exports) |
+| Change WhatsApp template / add new one | `functions/index.js` (`sendWhatsApp` branches) + `services/msg91Service.js` wrapper, then `firebase deploy --only functions` |
+| Change reminder time | `functions/index.js` → `sendDailyReminders` cron (UTC) |
+| New office for walk-ins | Add `<Tab>` + `<WalkInTab office="…"/>` in `Dashboard.js` (fix indices) |
+| Course / batch options | `ClassEnquiryTab.js` and `StudentFeeTab.js` (both have their own `COURSES`) |
+| Payment modes (students) | `PAY_MODES` in `StudentFeeTab.js` |
+| "Payment received by" options (bookings) | `PAYMENT_RECEIVED_BY` in `constants.js` |
+| Receipt design | `buildReceiptHTML` in `StudentFeeTab.js` |
+| Excel/PDF report layout | `src/utils/exportUtils.js` (or inline XLSX code in `StudentFeeTab.js`) |
+| Theme colours / fonts | `src/App.js` theme |
+| Header title / photos | `Dashboard.js` AppBar; images in `public/` |
+| PWA name / icon | `public/manifest.json`, `public/index.html` |
+| New Firestore query with where+orderBy | add composite index in `firestore.indexes.json` and deploy |
+
+---
+
+## 12. Workflow conventions
+- Work on branch **`devmain`**; `main` is the PR target.
+- Commit messages are short and imperative ("Add Edit Payment option to fix …").
+- After a change: `npm run build`, zip `build/`, upload to hosting `booking-homa/`. Deploy functions or rules separately if they changed.
+
+---
+
+## 13. Change log
+Newest first. Add a line for every client request.
+
+| Date | Change |
+|---|---|
+| 2026-11-28 | Created this context file |
+| (git) `5d17992` | Edit Payment option for mis-entered student payments |
+| `ac3b91a` / `cd5e4b9` | Batch-wise PDF report and batch-wise Excel report (Students → Reports) |
+| `4695024` / `65fa373` | LMS credentials template renamed to `lms_psswd` with header image |
+| `e45c299` | Walk-in queries scoped to office + limited to 25 (Firestore usage fix) |
+| `8603bfb` / `7571c9b` | Editable Remarks + Call/WhatsApp buttons in student tables |
+| `f9e4ec5` / `116a3ab` | Courier template `courier_dispatched_book_kit` + header image |
+| `3091db6` | Batch enhancements + fulfilment tracking (courier/LMS) with WhatsApp notices |
+| `fe84770` / `1967b5d` | Receipt print popup fix; separate Save and Print Receipt buttons |
+| `1af4601` / `3325199` | Phase 1 Students & Fees; initial payment at enrollment |
+| `ab7edb6` / `47c1e9d` | WhatsApp inbox: webhook, reply dialog, chat history |
+| `904b696` / `8426bf9` | Dashboard restructure, dual walk-in office tabs, PWA, two-message walk-in flow |
+| `c68dd8f` | WhatsApp (MSG91) integration, walk-ins, Klesha Kriya, class enquiries |
+| `bc0fadb` / `1336360` | Payment-received-by (Vikas/new/old office), Vikas purohit login |
+| `bcadc10` / `2fa326c` | Login + mobile responsive; initial commit |
