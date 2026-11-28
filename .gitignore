@@ -27,3 +27,9 @@ yarn-error.log*
 .vscode/
 *.swp
 *.swo
+
+# Build archives & business documents (not source)
+/build */
+*.zip
+*.docx
+PrashanviTech_Invoice_*.pdf
