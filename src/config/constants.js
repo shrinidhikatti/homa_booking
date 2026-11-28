@@ -87,6 +87,14 @@ export const BOOKING_START_DATE = new Date('2025-12-01');
 // Rolling window: always allow bookings up to 31 Dec, two years ahead
 export const BOOKING_END_DATE = new Date(new Date().getFullYear() + 2, 11, 31, 23, 59, 59);
 
+// Venue used when a booking's venue is left empty (most homas are at the centre).
+// Keep it on ONE line — WhatsApp template variables cannot contain line breaks.
+// Same text is duplicated in functions/index.js (DEFAULT_VENUE) — keep both in sync.
+export const DEFAULT_VENUE = 'SHRI V. M. JOSHI VSA & S CENTRE, Airport Road, New Gandhi Nagar, Opposite Podar International School, Belagavi – 591124, Karnataka';
+export const CENTRE_MAP_LINK = 'https://g.co/kgs/fn1nFkG';
+
+export const getVenue = (booking) => (booking?.venueAddress || '').trim() || DEFAULT_VENUE;
+
 // User roles
 export const USER_ROLES = {
   ADMIN: 'admin',

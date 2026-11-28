@@ -5,6 +5,7 @@
  */
 
 import { loadSettings } from './settingsService';
+import { getVenue } from '../config/constants';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import app from '../config/firebase';
 
@@ -57,7 +58,7 @@ export const sendWhatsAppMsg91 = async (phone, message) => {
 export const sendConfirmationTemplate = async (booking) => {
   try {
     const sendWhatsApp = httpsCallable(functions, 'sendWhatsApp');
-    const result = await sendWhatsApp({ phone: booking.clientPhone, type: 'confirmation', booking });
+    const result = await sendWhatsApp({ phone: booking.clientPhone, type: 'confirmation', booking: { ...booking, venueAddress: getVenue(booking) } });
     return result.data;
   } catch (err) {
     console.error('Cloud Function error:', err);
@@ -69,7 +70,7 @@ export const sendConfirmationTemplate = async (booking) => {
 export const sendReminderTemplate = async (booking) => {
   try {
     const sendWhatsApp = httpsCallable(functions, 'sendWhatsApp');
-    const result = await sendWhatsApp({ phone: booking.clientPhone, type: 'reminder', booking });
+    const result = await sendWhatsApp({ phone: booking.clientPhone, type: 'reminder', booking: { ...booking, venueAddress: getVenue(booking) } });
     return result.data;
   } catch (err) {
     console.error('Cloud Function error:', err);
@@ -182,7 +183,7 @@ export const sendBookingConfirmationToClient = async (booking) => {
     `Your *Homa booking* is confirmed!\n\n` +
     `📅 Date: ${formatDate(booking.date)}\n` +
     `⏰ Slot: ${booking.slotDisplay || booking.slot}\n` +
-    `🏠 Venue: ${booking.venueAddress || 'To be confirmed'}\n` +
+    `🏠 Venue: ${getVenue(booking)}\n` +
     (booking.remainingAmount > 0
       ? `💰 Balance Due: ₹${Number(booking.remainingAmount).toLocaleString('en-IN')}\n`
       : '') +
@@ -203,7 +204,7 @@ export const sendBookingConfirmationToPurohit = async (booking) => {
     `🔥 Homa: ${Array.isArray(booking.homaTypes) ? booking.homaTypes.join(', ') : booking.homaType}\n` +
     `📅 Date: ${formatDate(booking.date)}\n` +
     `⏰ Slot: ${booking.slotDisplay || booking.slot}\n` +
-    `🏠 Venue: ${booking.venueAddress || 'TBD'}\n` +
+    `🏠 Venue: ${getVenue(booking)}\n` +
     `📿 Gotra: ${booking.gotra || 'Not specified'}\n\n` +
     `Please confirm your availability.`;
 
@@ -229,7 +230,7 @@ export const sendBookingReminderToClient = async (booking) => {
     `Your Homa is scheduled for *tomorrow*:\n\n` +
     `📅 ${formatDate(booking.date)}\n` +
     `⏰ ${booking.slotDisplay || booking.slot}\n` +
-    `🏠 ${booking.venueAddress || 'TBD'}\n` +
+    `🏠 ${getVenue(booking)}\n` +
     `🙏 Purohit: ${booking.purohitName || 'TBD'}\n` +
     (booking.remainingAmount > 0
       ? `💰 Balance Due: ₹${Number(booking.remainingAmount).toLocaleString('en-IN')}\n`
@@ -249,7 +250,7 @@ export const sendBookingReminderToPurohit = async (booking) => {
     `🔥 Homa: ${Array.isArray(booking.homaTypes) ? booking.homaTypes.join(', ') : booking.homaType}\n` +
     `📅 ${formatDate(booking.date)}\n` +
     `⏰ ${booking.slotDisplay || booking.slot}\n` +
-    `🏠 ${booking.venueAddress || 'TBD'}\n\n` +
+    `🏠 ${getVenue(booking)}\n\n` +
     `Please confirm your attendance. 🙏`;
 
   return sendWhatsAppMsg91(booking.purohitPhone, message);

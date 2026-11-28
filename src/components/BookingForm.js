@@ -34,7 +34,8 @@ import {
   BOOKING_STATUS,
   BOOKING_START_DATE,
   BOOKING_END_DATE,
-  PAYMENT_RECEIVED_BY
+  PAYMENT_RECEIVED_BY,
+  DEFAULT_VENUE
 } from '../config/constants';
 import { Timestamp } from 'firebase/firestore';
 
@@ -246,7 +247,8 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
         ...formData,
         homaTypes: allHomaTypes, // Combined list for display
         date: Timestamp.fromDate(formData.date),
-        clientPhone: formData.clientPhone.replace(/\D/g, '')
+        clientPhone: formData.clientPhone.replace(/\D/g, ''),
+        venueAddress: formData.venueAddress.trim() || DEFAULT_VENUE
       };
       onSave(bookingData);
       handleClose();
@@ -607,6 +609,7 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
                   label="Venue Address"
                   value={formData.venueAddress}
                   onChange={handleChange('venueAddress')}
+                  helperText="Leave empty if the homa is at the centre (centre address is used automatically)"
                 />
               </Grid>
               <Grid item xs={12}>

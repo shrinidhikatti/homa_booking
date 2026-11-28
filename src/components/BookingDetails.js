@@ -23,7 +23,7 @@ import {
   Check
 } from '@mui/icons-material';
 import { format } from 'date-fns';
-import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY } from '../config/constants';
+import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY, getVenue } from '../config/constants';
 import { exportBookingDetailsPDF } from '../utils/exportUtils';
 import { generateConfirmationMessage, sendWhatsAppMessage } from '../services/notificationService';
 
@@ -109,7 +109,7 @@ Payment Received By: ${getPaymentReceivedByLabel(booking.paymentReceivedBy)}
 ` : ''}
 ${booking.sankalpaType ? `Sankalpa Type: ${booking.sankalpaType}` : ''}
 ${booking.sankalpa ? `Sankalpa Details: ${booking.sankalpa}` : ''}
-${booking.venueAddress ? `Venue: ${booking.venueAddress}` : ''}
+Venue: ${getVenue(booking)}
 ${booking.notes ? `Notes: ${booking.notes}` : ''}
     `.trim();
 
@@ -267,7 +267,7 @@ ${booking.notes ? `Notes: ${booking.notes}` : ''}
         </Typography>
         {booking.sankalpaType && <DetailRow label="Sankalpa Type" value={booking.sankalpaType} />}
         {booking.sankalpa && <DetailRow label="Sankalpa Details" value={booking.sankalpa} />}
-        <DetailRow label="Venue" value={booking.venueAddress} />
+        <DetailRow label="Venue" value={getVenue(booking)} />
         {booking.notes && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>

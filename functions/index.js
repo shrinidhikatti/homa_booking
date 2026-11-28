@@ -6,6 +6,14 @@ admin.initializeApp();
 
 const MSG91_BASE_URL = 'https://control.msg91.com/api/v5/whatsapp';
 
+// Used when a booking has no venue (most homas are at the centre).
+// Keep in sync with DEFAULT_VENUE in src/config/constants.js.
+const DEFAULT_VENUE = 'SHRI V. M. JOSHI VSA & S CENTRE, Airport Road, New Gandhi Nagar, Opposite Podar International School, Belagavi – 591124, Karnataka';
+
+// WhatsApp template params may not contain newlines/tabs or 4+ consecutive spaces
+const venueOf = (booking) =>
+  String(booking.venueAddress || '').replace(/\s*[\r\n\t]+\s*/g, ', ').replace(/ {2,}/g, ' ').trim() || DEFAULT_VENUE;
+
 // Load MSG91 config from Firestore settings
 const getMsg91Config = async () => {
   const snap = await admin.firestore().doc('settings/appSettings').get();
@@ -100,7 +108,7 @@ exports.sendWhatsApp = functions.https.onCall(async (data, context) => {
         booking.clientName || 'Customer',
         formatDate(booking.date),
         booking.slotDisplay || booking.slot || 'Morning',
-        booking.venueAddress || 'To be confirmed',
+        venueOf(booking),
         balanceText
       ];
       functions.logger.info('Confirmation params:', { params, dateRaw: JSON.stringify(booking.date) });
@@ -114,7 +122,7 @@ exports.sendWhatsApp = functions.https.onCall(async (data, context) => {
         booking.clientName || 'Customer',
         formatDate(booking.date),
         booking.slotDisplay || booking.slot || 'Morning',
-        booking.venueAddress || 'TBD',
+        venueOf(booking),
         booking.purohitName || 'TBD'
       ];
       functions.logger.info('Reminder params:', { params, dateRaw: JSON.stringify(booking.date) });
@@ -290,7 +298,7 @@ exports.sendDailyReminders = functions.pubsub
               booking.clientName || 'Customer',
               formatDate(booking.date),
               booking.slotDisplay || booking.slot || 'Morning',
-              booking.venueAddress || 'TBD',
+              venueOf(booking),
               booking.purohitName || 'TBD'
             ]
           );

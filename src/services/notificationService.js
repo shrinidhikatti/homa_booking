@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { TIME_SLOTS } from '../config/constants';
+import { TIME_SLOTS, getVenue, DEFAULT_VENUE, CENTRE_MAP_LINK } from '../config/constants';
 import {
   sendBookingConfirmation as msg91SendConfirmation,
   sendBookingReminder as msg91SendReminder,
@@ -30,7 +30,7 @@ This is a reminder for your ${booking.homaType} scheduled for:
 
 📅 Date: ${formatDate(booking.date)}
 ⏰ Time: ${getSlotLabel(booking.slot)}
-${booking.venueAddress ? `📍 Venue: ${booking.venueAddress}` : ''}
+📍 Venue: ${getVenue(booking)}
 ${booking.purohitName ? `🙏 Purohit: ${booking.purohitName}` : ''}
 
 ${booking.remainingAmount > 0 ? `💰 Balance Due: ₹${booking.remainingAmount.toLocaleString('en-IN')}` : ''}
@@ -48,7 +48,7 @@ Your Homa has been successfully booked as per the auspicious muhurta.
 
 🗓 Date: ${formatDate(booking.date)}
 ⏰ Time: ${booking.slot || getSlotLabel(booking.slot)}
-📍 Location: https://g.co/kgs/fn1nFkG
+📍 Venue: ${getVenue(booking)}${getVenue(booking) === DEFAULT_VENUE ? `\n🗺 Map: ${CENTRE_MAP_LINK}` : ''}
 
 All required pooja samagri and Vedic arrangements will be taken care of by our team as per Shastra vidhi.
 

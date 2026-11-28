@@ -29,7 +29,7 @@ Browser title / PWA name: **AstroVastu**.
 |---|---|
 | Frontend | React 18 (Create React App / `react-scripts 5`), MUI v5, `@mui/x-date-pickers` + date-fns v2 |
 | Data | Firebase **Firestore** (project id `homa-booking`), client SDK v10, called directly from components/services |
-| Backend | Firebase **Cloud Functions** (Node 20, `functions/index.js`), used only for WhatsApp (MSG91) |
+| Backend | Firebase **Cloud Functions** (Node 22, 1st gen, `functions/index.js`), used only for WhatsApp (MSG91) |
 | WhatsApp | **MSG91** WhatsApp API. Sender number default `919632691895` |
 | Panchanga | `@ishubhamx/panchangam-js` (location fixed to Belagavi) |
 | Exports | `xlsx` (Excel), `jspdf` + `jspdf-autotable` (PDF) |
@@ -150,6 +150,7 @@ Behaviour:
 - A slot-clash warning is shown if another booking has the same date and the same slot text.
 - **Date range:** `BOOKING_START_DATE = 2025-12-01` (fixed) and `BOOKING_END_DATE` = **31 Dec of current year + 2 (rolling)**. Used by the form's date picker min/max and `isDateInRange` in the calendar.
 - If a booking is created with status `booked`, or its status changes to `booked`, a WhatsApp confirmation is sent (see §8).
+- **Default venue:** if Venue is left empty, `DEFAULT_VENUE` (the centre address on Airport Road, Belagavi; in `constants.js`) is saved into the booking. `getVenue(booking)` is used everywhere a venue is shown or sent, so old bookings with an empty venue also show the centre address. The same constant is duplicated in `functions/index.js` (`DEFAULT_VENUE` / `venueOf`), so **keep both in sync**. Before this (Nov 2026) about 98% of bookings had an empty venue, which is why clients saw no venue in WhatsApp.
 - Purohits come from Firestore `purohits`; if that collection is empty, `DEFAULT_PUROHITS` (Vikas Joshi, Nagaraj Hiremath, Dilip Kulkarni) is used.
 - `getAllBookings()` loads **every** booking at startup, and filtering is done client-side.
 - Exports: `exportToExcel`, `exportToPDF` (role-aware), `exportBookingDetailsPDF`, monthly report exporters in `exportUtils.js`.
@@ -202,7 +203,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 
 | `type` sent to function | MSG91 template name | Params | Triggered from |
 |---|---|---|---|
-| `confirmation` | `homa_booking_confirmation` | name, date, slot, venue, balance/"Fully Paid" | Booking saved with status `booked` |
+| `confirmation` | `homa_booking_confirmation` | name, date, slot, venue (default = centre address), balance/"Fully Paid" | Booking saved with status `booked` |
 | `reminder` | `homa_booking_reminder` | name, date, slot, venue, purohit | Daily scheduled function + manual |
 | `walkin` | `walkinfirst` then `walkinsecond` (after 5 s) | name / none | New walk-in |
 | `courier` | `courier_dispatched_book_kit` (+header image) | name | Student `courierSent` ticked |
@@ -261,6 +262,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 | New login / change password | `src/components/Login.js` → `USERS` |
 | Hide or show something for Bhadaji/Purohit | `isBhadaji` / `isPurohit` checks in `Dashboard.js`, `BookingList.js`, `BookingDetails.js`, `Reports.js`, and `exportUtils.js` (`userRole` param) |
 | New booking field | `BookingForm.js` (initialFormState + UI + validate), `BookingList.js`/`BookingDetails.js` (display), `exportUtils.js` (exports) |
+| Change the centre address (default venue) | `DEFAULT_VENUE` in `src/config/constants.js` **and** `functions/index.js`, then deploy functions |
 | Change WhatsApp template / add new one | `functions/index.js` (`sendWhatsApp` branches) + `services/msg91Service.js` wrapper, then `firebase deploy --only functions` |
 | Change reminder time | `functions/index.js` → `sendDailyReminders` cron (UTC) |
 | New office for walk-ins | Add `<Tab>` + `<WalkInTab office="…"/>` in `Dashboard.js` (fix indices) |
@@ -291,7 +293,8 @@ Newest first. Add a line for every client request.
 |---|---|
 | 2026-11-29 | Tab order: Students & Fees moved next to Calendar (idx 1), Klesha Nashana Kriya moved to last (idx 5) |
 | 2026-11-29 | Online/Offline batch type: online = Notes/Packed/Courier/LMS ticks, offline = Fully Paid (auto) + Kit Given; batch edit with safe rename; type shown in dropdown, Excel, PDF |
-| 2026-11-29 | Client asked for venue in WhatsApp: code already sends venue as {{4}} in `homa_booking_confirmation` / `homa_booking_reminder`; template text being edited in MSG91 by the developer |
+| 2026-11-29 | Cloud Functions runtime upgraded Node 20 → **22** (Node 20 was decommissioned 2026-10-30; deploys failed). Functions redeployed. Backfilled the centre address into 7 upcoming booked bookings that had no venue |
+| 2026-11-29 | Venue blank in WhatsApp: the cause was that staff left Venue empty (557/570 bookings). Added `DEFAULT_VENUE` (centre address), used when venue is empty: in the form, senders, fallback text, details view, and Cloud Function |
 | 2026-11-28 | Booking date limit made rolling (`BOOKING_END_DATE` = 31 Dec, current year + 2) |
 | 2026-11-28 | Created this context file; added task.md |
 | (git) `5d17992` | Edit Payment option for mis-entered student payments |
