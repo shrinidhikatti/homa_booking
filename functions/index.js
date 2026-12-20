@@ -83,6 +83,11 @@ const sendTemplate = async (authKey, whatsappNumber, phone, templateName, params
 // ── Core Cloud Function (called from React app) ────────────────────────────────
 
 exports.sendWhatsApp = functions.https.onCall(async (data, context) => {
+  // Only logged-in staff (Firebase Auth) may send messages
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Login required');
+  }
+
   const { phone, message, type, booking, clientName } = data;
 
   if (!phone) {

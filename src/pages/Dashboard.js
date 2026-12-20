@@ -60,6 +60,8 @@ import KleshaKriyaTab from '../components/KleshaKriyaTab';
 import ClassEnquiryTab from '../components/ClassEnquiryTab';
 import WalkInTab from '../components/WalkInTab';
 import StudentFeeTab from '../components/StudentFeeTab';
+import PurohitBusyDates from '../components/PurohitBusyDates';
+import { subscribeUpcomingBusy } from '../services/purohitBusyService';
 
 import {
   getAllBookings,
@@ -88,8 +90,10 @@ import { DEFAULT_PUROHITS, USER_ROLES } from '../config/constants';
 const Dashboard = ({ onLogout, userRole, purohitId }) => {
   const isBhadaji = userRole === USER_ROLES.BHADAJI;
   const isPurohit = userRole === USER_ROLES.PUROHIT;
+  const isAdmin = !isBhadaji && !isPurohit;
   const [currentTab, setCurrentTab] = useState(0);
-  const [calendarPage, setCalendarPage] = useState(0); // 0=Calendar, 1=Bookings, 2=Reports
+  const [calendarPage, setCalendarPage] = useState(0); // index into calendarPages below
+  const [busyList, setBusyList] = useState([]); // upcoming purohit busy dates (live)
   const [bookings, setBookings] = useState([]);
   const [allBookings, setAllBookings] = useState([]); // Store all bookings before filtering
   const [purohits, setPurohits] = useState(DEFAULT_PUROHITS);
@@ -113,6 +117,21 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Purohit busy dates: live, so a day marked busy shows up at once in the office's booking form
+  useEffect(() => {
+    if (!isAdmin && !isPurohit) return undefined;
+    return subscribeUpcomingBusy(setBusyList, (error) => console.error('Error loading busy dates:', error));
+  }, [isAdmin, isPurohit]);
+
+  // Inner pages of the Calendar tab, per role
+  const calendarPages = [
+    { key: 'calendar', label: 'Calendar' },
+    { key: 'bookings', label: 'Bookings' },
+    !isPurohit && { key: 'reports', label: 'Reports' },
+    (isAdmin || isPurohit) && { key: 'busy', label: isPurohit ? 'My Busy Dates' : 'Busy Dates' }
+  ].filter(Boolean);
+  const calendarPageKey = calendarPages[calendarPage]?.key;
 
   const loadData = async () => {
     setLoading(true);
@@ -714,7 +733,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
                 >
                   <ChevronLeft />
                 </IconButton>
-                {['Calendar', 'Bookings', !isPurohit ? 'Reports' : null].filter(Boolean).map((label, idx) => (
+                {calendarPages.map(({ label }, idx) => (
                   <Box
                     key={label}
                     onClick={() => setCalendarPage(idx)}
@@ -730,8 +749,8 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
                   </Box>
                 ))}
                 <IconButton
-                  onClick={() => setCalendarPage(p => Math.min(isPurohit ? 1 : 2, p + 1))}
-                  disabled={calendarPage === (isPurohit ? 1 : 2)}
+                  onClick={() => setCalendarPage(p => Math.min(calendarPages.length - 1, p + 1))}
+                  disabled={calendarPage === calendarPages.length - 1}
                   sx={{ color: '#8B4513' }}
                 >
                   <ChevronRight />
@@ -739,7 +758,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
               </Box>
 
               {/* Page 1: Calendar */}
-              {calendarPage === 0 && (
+              {calendarPageKey === 'calendar' && (
                 <Box sx={{ background: 'white', borderRadius: '16px', border: '1px solid rgba(139,69,19,0.08)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', p: { xs: 2, sm: 3 }, overflow: 'hidden' }}>
                   <BookingCalendar
                     bookings={bookings}
@@ -751,7 +770,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
               )}
 
               {/* Page 2: Bookings */}
-              {calendarPage === 1 && (
+              {calendarPageKey === 'bookings' && (
                 <Box sx={{ background: 'white', borderRadius: '16px', border: '1px solid rgba(139,69,19,0.08)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
                   {!isPurohit && (
                     <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, p: 2, borderBottom: '1px solid rgba(139,69,19,0.08)' }}>
@@ -777,7 +796,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
               )}
 
               {/* Page 3: Reports */}
-              {calendarPage === 2 && !isPurohit && (
+              {calendarPageKey === 'reports' && (
                 <Box sx={{ background: 'white', borderRadius: '16px', border: '1px solid rgba(139,69,19,0.08)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', p: { xs: 2, sm: 3 } }}>
                   <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
                     <Tooltip title="Export Data">
@@ -787,6 +806,20 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
                     </Tooltip>
                   </Box>
                   <Reports bookings={bookings} purohits={purohits} userRole={userRole} />
+                </Box>
+              )}
+
+              {/* Page: Purohit busy dates */}
+              {calendarPageKey === 'busy' && (
+                <Box sx={{ background: 'white', borderRadius: '16px', border: '1px solid rgba(139,69,19,0.08)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+                  <PurohitBusyDates
+                    busyList={busyList}
+                    purohits={purohits}
+                    bookings={bookings}
+                    isPurohit={isPurohit}
+                    purohitId={purohitId}
+                    onNotify={showSnackbar}
+                  />
                 </Box>
               )}
             </Box>
@@ -902,6 +935,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
           purohits={purohits}
           existingBookings={bookings}
           selectedDate={selectedDate}
+          busyList={busyList}
         />
       )}
 

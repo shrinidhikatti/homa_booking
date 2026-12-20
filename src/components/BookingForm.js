@@ -38,8 +38,9 @@ import {
   DEFAULT_VENUE
 } from '../config/constants';
 import { Timestamp } from 'firebase/firestore';
+import { busyFor, describeBusy, toDateKey } from '../services/purohitBusyService';
 
-const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBookings, selectedDate }) => {
+const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBookings, selectedDate, busyList }) => {
   const initialFormState = {
     clientName: '',
     clientPhone: '',
@@ -182,6 +183,7 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
 
   const handleDateChange = (date) => {
     setFormData(prev => ({ ...prev, date }));
+    if (errors.purohitId) setErrors(prev => ({ ...prev, purohitId: '' }));
   };
 
   const handleAddCustomHoma = () => {
@@ -201,6 +203,28 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
       customHomaNames: prev.customHomaNames.filter((_, i) => i !== index)
     }));
   };
+
+  // Purohit availability on the chosen date (busy dates marked by the purohit + his other bookings)
+  const validDate = formData.date && !isNaN(formData.date);
+  const purohitBusy = (purohitId) => (validDate ? busyFor(busyList, purohitId, formData.date) : []);
+  const purohitDayBookings = (purohitId) => {
+    if (!validDate || !purohitId) return [];
+    const key = toDateKey(formData.date);
+    return (existingBookings || []).filter(b => {
+      const d = b.date?.toDate ? b.date.toDate() : new Date(b.date);
+      return b.purohitId === purohitId && b.id !== booking?.id && b.status !== 'cancelled' && toDateKey(d) === key;
+    });
+  };
+  // Keeping the purohit an existing booking already had on the same date is allowed (he marked busy later)
+  const keepsOriginalAssignment = (purohitId) => {
+    if (!booking || booking.purohitId !== purohitId || !validDate) return false;
+    const d = booking.date?.toDate ? booking.date.toDate() : new Date(booking.date);
+    return toDateKey(d) === toDateKey(formData.date);
+  };
+  const isPurohitBlocked = (purohitId) =>
+    purohitBusy(purohitId).some(b => b.fullDay) && !keepsOriginalAssignment(purohitId);
+  const selectedBusy = purohitBusy(formData.purohitId);
+  const selectedDayBookings = purohitDayBookings(formData.purohitId);
 
   const validateForm = () => {
     const newErrors = {};
@@ -229,6 +253,10 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
 
     if (parseFloat(formData.advanceAmount) > parseFloat(formData.totalAmount)) {
       newErrors.advanceAmount = 'Advance cannot exceed total amount';
+    }
+
+    if (formData.purohitId && isPurohitBlocked(formData.purohitId)) {
+      newErrors.purohitId = `${formData.purohitName || 'This purohit'} is not available on this date. Choose another purohit or change the date.`;
     }
 
     setErrors(newErrors);
@@ -531,23 +559,50 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
 
               {/* Purohit and Status */}
               <Grid item xs={12} sm={6}>
-                <FormControl fullWidth>
+                <FormControl fullWidth error={!!errors.purohitId}>
                   <InputLabel>Assign Purohit</InputLabel>
                   <Select
                     value={formData.purohitId}
                     label="Assign Purohit"
                     onChange={handleChange('purohitId')}
+                    renderValue={(id) => purohits?.find(p => p.id === id)?.name || (id ? formData.purohitName : '')}
                   >
                     <MenuItem value="">
                       <em>Not Assigned</em>
                     </MenuItem>
-                    {purohits?.map(purohit => (
-                      <MenuItem key={purohit.id} value={purohit.id}>
-                        {purohit.name}
-                      </MenuItem>
-                    ))}
+                    {purohits?.map(purohit => {
+                      const busy = purohitBusy(purohit.id);
+                      const dayCount = purohitDayBookings(purohit.id).length;
+                      const blocked = isPurohitBlocked(purohit.id);
+                      const status = busy.length
+                        ? `Busy: ${busy.map(describeBusy).join('; ')}`
+                        : dayCount ? `${dayCount} booking(s) this day` : 'Available';
+                      return (
+                        <MenuItem key={purohit.id} value={purohit.id} disabled={blocked}>
+                          <ListItemText
+                            primary={purohit.name}
+                            secondary={status}
+                            secondaryTypographyProps={{
+                              color: busy.length ? (blocked ? 'error' : 'warning.main') : 'text.secondary'
+                            }}
+                          />
+                        </MenuItem>
+                      );
+                    })}
                   </Select>
                 </FormControl>
+                {errors.purohitId ? (
+                  <Alert severity="error" sx={{ mt: 1 }}>{errors.purohitId}</Alert>
+                ) : selectedBusy.length > 0 ? (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {formData.purohitName} marked this day busy: {selectedBusy.map(describeBusy).join('; ')}
+                  </Alert>
+                ) : selectedDayBookings.length > 0 ? (
+                  <Alert severity="info" sx={{ mt: 1 }}>
+                    {formData.purohitName} already has {selectedDayBookings.length} booking(s) this day
+                    ({selectedDayBookings.map(b => b.slot).filter(Boolean).join(', ')})
+                  </Alert>
+                ) : null}
               </Grid>
               <Grid item xs={12} sm={6}>
                 <FormControl fullWidth>

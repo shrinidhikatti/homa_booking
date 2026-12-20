@@ -79,7 +79,8 @@ export const formatTimeSlot = (startTime, endTime) => {
 export const DEFAULT_PUROHITS = [
   { id: 'purohit1', name: 'Vikas Joshi', phone: '9876543210' },
   { id: 'purohit2', name: 'Nagaraj Hiremath', phone: '9876543211' },
-  { id: 'purohit3', name: 'Dilip Kulkarni', phone: '9876543212' }
+  { id: 'purohit3', name: 'Dilip Kulkarni', phone: '9876543212' },
+  { id: 'purohit4', name: 'Abhishek Deshpande', phone: '' }
 ];
 
 // Date range for bookings
@@ -94,6 +95,9 @@ export const DEFAULT_VENUE = 'SHRI V. M. JOSHI VSA & S CENTRE, Airport Road, New
 export const CENTRE_MAP_LINK = 'https://g.co/kgs/fn1nFkG';
 
 export const getVenue = (booking) => (booking?.venueAddress || '').trim() || DEFAULT_VENUE;
+
+// Login usernames map to <username>@LOGIN_EMAIL_DOMAIN in Firebase Auth
+export const LOGIN_EMAIL_DOMAIN = 'homa-booking.firebaseapp.com';
 
 // User roles
 export const USER_ROLES = {

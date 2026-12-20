@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { USER_ROLES } from '../config/constants';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../config/firebase';
+import { LOGIN_EMAIL_DOMAIN } from '../config/constants';
 
 const Login = ({ onLogin }) => {
   const [username, setUsername] = useState('');
@@ -8,34 +11,34 @@ const Login = ({ onLogin }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const USERS = [
-    { username: 'vishal', password: 'vishal@1990', role: USER_ROLES.ADMIN, name: 'Admin' },
-    { username: 'bhadaji', password: 'bhadaji@123', role: USER_ROLES.BHADAJI, name: 'Bhadaji' },
-    { username: 'vikas', password: 'vikas@123', role: USER_ROLES.PUROHIT, name: 'Vikas Joshi', purohitId: 'purohit1' }
-  ];
-
-  const handleSubmit = (e) => {
+  // Staff sign in with a username; Firebase Auth needs an email, so each
+  // username maps to <username>@homa-booking.firebaseapp.com (no mail is sent).
+  // Accounts + roles live in Firebase Auth and Firestore `userRoles/{uid}`.
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      const user = USERS.find(u => u.username === username && u.password === password);
-      if (user) {
-        const authData = {
-          isLoggedIn: true,
-          username: user.username,
-          role: user.role,
-          name: user.name,
-          loginTime: new Date().toISOString()
-        };
-        if (user.purohitId) authData.purohitId = user.purohitId;
-        localStorage.setItem('homaBookingAuth', JSON.stringify(authData));
-        onLogin(true, user.role, user.purohitId);
-      } else {
-        setError('Invalid username or password');
+    try {
+      const email = `${username.trim().toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
+      const { user } = await signInWithEmailAndPassword(auth, email, password);
+      const roleSnap = await getDoc(doc(db, 'userRoles', user.uid));
+      if (!roleSnap.exists()) {
+        await signOut(auth);
+        setError('This account has no access. Please contact the admin.');
+        return;
       }
+      const { role, purohitId } = roleSnap.data();
+      onLogin(true, role, purohitId);
+    } catch (err) {
+      const badLogin = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'];
+      setError(badLogin.includes(err.code)
+        ? 'Invalid username or password'
+        : err.code === 'auth/too-many-requests'
+          ? 'Too many attempts. Please wait a few minutes and try again.'
+          : 'Login failed. Please check your internet connection and try again.');
+    } finally {
       setLoading(false);
-    }, 500);
+    }
   };
 
   const features = [

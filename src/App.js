@@ -5,6 +5,11 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import Dashboard from './pages/Dashboard';
 import Login from './components/Login';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from './config/firebase';
 
 // Enhanced theme with spiritual elegance
 const theme = createTheme({
@@ -348,45 +353,58 @@ const theme = createTheme({
 });
 
 function App() {
+  const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState(null);
   const [purohitId, setPurohitId] = useState(null);
 
-  // Check if user is already logged in
+  // Firebase Auth keeps the session (survives reloads); role comes from userRoles/{uid}
   useEffect(() => {
-    const authData = localStorage.getItem('homaBookingAuth');
-    if (authData) {
-      try {
-        const parsed = JSON.parse(authData);
-        if (parsed.isLoggedIn) {
-          setIsAuthenticated(true);
-          setUserRole(parsed.role || 'admin');
-          setPurohitId(parsed.purohitId || null);
+    localStorage.removeItem('homaBookingAuth'); // old pre-Firebase-Auth session, no longer used
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          const snap = await getDoc(doc(db, 'userRoles', user.uid));
+          if (snap.exists()) {
+            setUserRole(snap.data().role);
+            setPurohitId(snap.data().purohitId || null);
+            setIsAuthenticated(true);
+          } else {
+            await signOut(auth);
+          }
+        } catch (e) {
+          console.error('Error loading user role:', e);
+          setIsAuthenticated(false);
         }
-      } catch (e) {
-        localStorage.removeItem('homaBookingAuth');
+      } else {
+        setIsAuthenticated(false);
+        setUserRole(null);
+        setPurohitId(null);
       }
-    }
+      setAuthChecked(true);
+    });
+    return () => unsubscribe();
   }, []);
 
   const handleLogin = (status, role, purohitIdParam) => {
-    setIsAuthenticated(status);
     setUserRole(role);
     setPurohitId(purohitIdParam || null);
+    setIsAuthenticated(status);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('homaBookingAuth');
-    setIsAuthenticated(false);
-    setUserRole(null);
-    setPurohitId(null);
+  const handleLogout = async () => {
+    await signOut(auth);
   };
 
   return (
     <ThemeProvider theme={theme}>
       <LocalizationProvider dateAdapter={AdapterDateFns}>
         <CssBaseline />
-        {isAuthenticated ? (
+        {!authChecked ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+            <CircularProgress sx={{ color: '#FF8C00' }} />
+          </Box>
+        ) : isAuthenticated ? (
           <Dashboard onLogout={handleLogout} userRole={userRole} purohitId={purohitId} />
         ) : (
           <Login onLogin={handleLogin} />

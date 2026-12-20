@@ -34,7 +34,7 @@ Browser title / PWA name: **AstroVastu**.
 | Panchanga | `@ishubhamx/panchangam-js` (location fixed to Belagavi) |
 | Exports | `xlsx` (Excel), `jspdf` + `jspdf-autotable` (PDF) |
 | Charts | `recharts` (Reports page) |
-| Auth | **No Firebase Auth.** Hard-coded users in `Login.js`, session saved in `localStorage` |
+| Auth | **Firebase Auth (email/password)**: username → `<username>@homa-booking.firebaseapp.com`; role in Firestore `userRoles/{uid}`. *(Code ready 2026-11-29; live after rollout in task.md. Before that: hard-coded users in Login.js.)* |
 | Routing | None. A single page; tabs are switched with React state |
 
 ---
@@ -54,7 +54,7 @@ npm run build             # output → ./build
 - **Firestore rules/indexes:** `firebase deploy --only firestore:rules,firestore:indexes`.
 - `build 2/`, `build 3/`, `*.zip`, `*.docx` and invoice PDFs in the root are untracked leftovers and not part of the source.
 
-⚠️ **Service worker is cache-first** (`public/service-worker.js`, `CACHE_NAME = 'astrovastu-v1'`). If users report "changes not showing" after a deploy, bump `CACHE_NAME` (e.g. `astrovastu-v2`) and redeploy, or have them hard-refresh.
+**Service worker** (`public/service-worker.js`): page loads are network-first (new deploys show immediately), and hashed static files are cache-first. Bump `CACHE_NAME` (now `astrovastu-v2`) when old browser caches must be thrown away.
 
 ---
 
@@ -98,17 +98,20 @@ Other root `.md` files are older planning notes (`integration.md`, `WHATSAPP_INB
 
 ## 5. Users, roles, login
 
-Defined in `src/components/Login.js` → `USERS` array (username/password are plain text in client code).
+Accounts are **Firebase Auth users** (no passwords in code). `Login.js` maps the typed username to `<username>@homa-booking.firebaseapp.com` (`LOGIN_EMAIL_DOMAIN` in constants) and signs in; `App.js` keeps the session via `onAuthStateChanged` and loads the role from **`userRoles/{uid}`** = `{ username, name, role, purohitId? }`. A signed-in user without a role doc is signed out.
 
 | Username | Role (`USER_ROLES`) | Sees |
 |---|---|---|
 | `vishal` | `admin` | Everything |
 | `bhadaji` | `bhadaji` | Calendar (Calendar/Bookings/Reports) + both Walk-in tabs. **Phone numbers and amounts are hidden** |
-| `vikas` | `purohit` (`purohitId: 'purohit1'`) | Calendar + Bookings only, filtered to his own bookings. Can enter "My Charges" and mark a booking complete |
+| `vikas` | `purohit` (`purohitId: 'purohit1'`) | Calendar + Bookings + My Busy Dates, filtered to his own bookings. Can enter "My Charges" and mark a booking complete |
+| `abhishek` | `purohit` (`purohitId: 'purohit4'`, Abhishek Deshpande) | Same as vikas. *(Added 2026-12-20; account is created with the others once Auth is enabled)* |
 
-- Session is stored in `localStorage['homaBookingAuth']` as `{isLoggedIn, role, purohitId, ...}`.
-- **To add a user or change a password:** edit `USERS` in `Login.js`, then rebuild and redeploy.
-- **To add a purohit login:** add a user with `role: USER_ROLES.PUROHIT` and a `purohitId` that matches the purohit's id (the Firestore `purohits` doc id, or `DEFAULT_PUROHITS` id).
+- **To add a user:** Firebase console → Authentication → Add user (`<username>@homa-booking.firebaseapp.com` + password), then in Firestore create `userRoles/<that uid>` with the role. No code change or deploy is needed.
+- **To change a password:** Firebase console → Authentication → user → reset or set password.
+- **Purohit login:** `role: 'purohit'` plus `purohitId` matching `bookings.purohitId` (bookings use `purohit1..4` from `DEFAULT_PUROHITS`; the `purohits` collection is empty).
+- Note: the client calls purohits "Bhadaji" too (e.g. "Vikas Bhadaji", "Abhishek Bhadaji"). They are the `purohit` role, **not** the `bhadaji` role.
+- Old `localStorage['homaBookingAuth']` sessions are cleared on load.
 
 ---
 
@@ -129,8 +132,8 @@ Header: two round photos, title, role caption, Refresh button, Settings button (
 
 ⚠️ Panels render with `currentTab === N` checks, and the Bhadaji indices are shifted. **When adding or removing a tab, update both the `<Tab>` list and every `currentTab === …` condition.**
 
-### Calendar tab has 3 inner pages (`calendarPage` state)
-`0 = Calendar` (Panchanga toggle switch) · `1 = Bookings` (BookingList + export) · `2 = Reports` (not for purohit).
+### Calendar tab inner pages (`calendarPages` array in Dashboard; `calendarPage` = index into it)
+Calendar (Panchanga toggle switch) · Bookings (BookingList + export) · Reports (not for purohit) · **Busy Dates** (admin: all purohits) / **My Busy Dates** (purohit). Pages render by `calendarPageKey`, so add a page by adding to `calendarPages`.
 
 FAB "+" (admin only) opens a new booking. Booking create/update/delete, purohit charges, mark complete and payment-received-by are all handled in Dashboard and passed down as props.
 
@@ -154,6 +157,14 @@ Behaviour:
 - Purohits come from Firestore `purohits`; if that collection is empty, `DEFAULT_PUROHITS` (Vikas Joshi, Nagaraj Hiremath, Dilip Kulkarni) is used.
 - `getAllBookings()` loads **every** booking at startup, and filtering is done client-side.
 - Exports: `exportToExcel`, `exportToPDF` (role-aware), `exportBookingDetailsPDF`, monthly report exporters in `exportUtils.js`.
+
+### 7.1a Purohit busy dates (`PurohitBusyDates.js`, `services/purohitBusyService.js`)
+- Purpose: a purohit has his own homas outside the centre. He marks those days so the office (Vishal/Sachin) does not assign him a booking then.
+- **Collection `purohitBusy`**: `purohitId, purohitName, dateKey ('yyyy-MM-dd', local), date (Timestamp, start of day), fullDay (bool), fromTime/toTime ('HH:mm') + timeText ('08:00 AM - 01:00 PM') when not full day, note, createdBy ('purohit'|'admin'), createdAt`.
+- Part-day busy time is picked with **From/To time pickers** (scrolling hour/minute/AM-PM columns, 15-min steps, To must be after From). Free text was dropped because "8 to 1" is ambiguous.
+- Purohit adds/removes his own entries ("My Busy Dates"); admin sees all and can add for any purohit (e.g. when he phones). Warns if he already has an office booking that day.
+- Dashboard keeps a **live** `onSnapshot` of entries with `dateKey >= today` (single-field query, no index) and passes `busyList` to `BookingForm`.
+- **BookingForm purohit dropdown** shows each purohit's status for the chosen date: *Available* / *N booking(s) this day* / *Busy: …*. **Full-day busy → disabled** (and save is blocked if the date is changed onto a busy day). Part-day busy → selectable with a warning. Exception: an existing booking may keep the purohit it already had on the same date.
 
 ### 7.2 Klesha Nashana Kriya (`KleshaKriyaTab.js`, `services/kleshaService.js`)
 - **Collection `kleshaBookings`**: `clientName, phone, note, paymentStatus ('paid'|'balance'), paymentMode ('cash'|'phonePe'), totalAmount, paidAmount, amavasyaDate (ISO), createdAt, updatedAt`.
@@ -225,6 +236,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 |---|---|
 | `bookings` | Homa bookings |
 | `purohits` | Purohit master (falls back to `DEFAULT_PUROHITS`) |
+| `purohitBusy` | Days a purohit is not available (§7.1a) |
 | `kleshaBookings` | Klesha Nashana Kriya |
 | `classEnquiries` | Class enquiries |
 | `walkIns` | Walk-ins (index: office + createdAt desc) |
@@ -232,15 +244,23 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 | `students` (+ `payments` sub) | Students & Fees |
 | `studentBatches` | Batches |
 | `settings/appSettings` | MSG91 config |
+| `userRoles/{uid}` | Login role per Firebase Auth user (read own only; edited from console) |
 | `timeSlots` | ⚠ Unused (old slot system; `slotService.js`) |
 
-`firestore.rules`: **every collection is `allow read, write: if true`** (open). The working copy has an uncommitted edit that adds explicit rules for all collections, still open.
+`firestore.rules` (**role-based; written 2026-11-29, deploy as part of the auth rollout**):
+- No access without login + a `userRoles` doc. Unlisted collections are denied.
+- `bookings`: all staff read; admin creates/edits/deletes; purohit may only update `purohitCharges/status/paymentReceivedBy` on bookings with his `purohitId`.
+- `purohits`: staff read, admin write. `walkIns`, `incomingMessages`: admin + Bhadaji.
+- `purohitBusy`: admin + purohits read; purohit creates/deletes only entries with his own `purohitId`; admin all.
+- `settings`, `students` (+payments), `studentBatches`, `kleshaBookings`, `classEnquiries`, `timeSlots`: admin only.
+- Cloud Functions use the Admin SDK and bypass rules. `sendWhatsApp` itself requires a logged-in caller.
+- Test: `scripts/test-firestore-rules.cjs` (local emulator, needs Java 21+).
 
 ---
 
 ## 10. Known gotchas / tech debt (check before promising things)
 
-1. **Security:** no real auth. Passwords are in the client bundle, Firestore is fully open, and the MSG91 key in `settings` is readable by anyone who has the Firebase config. Proper fix: Firebase Auth plus rules.
+1. **Security:** Firebase Auth + role rules are coded (see task.md rollout). Until rolled out, passwords are in the live bundle and Firestore is open. After rollout, change the 3 passwords (they are in git history).
 2. ~~Booking date window ended 2026-12-31~~. Fixed: it is now rolling (current year + 2).
 3. **Tab indices** are hard-coded and role-shifted (§6).
 4. **Service worker cache** can serve stale builds (§3).
@@ -258,8 +278,9 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 | Request | Edit |
 |---|---|
 | Add/rename a Homa or Sankalpa | `src/config/constants.js` → `HOMA_TYPES` / `SANKALPA_TYPES` |
-| Add a purohit | Firestore `purohits` (or `DEFAULT_PUROHITS`); for a login, also `Login.js` USERS |
-| New login / change password | `src/components/Login.js` → `USERS` |
+| Add a purohit | `DEFAULT_PUROHITS` in `constants.js` (next id `purohit5`); for a login, Firebase Auth user + `userRoles` doc with that `purohitId` (§5) |
+| New login / change password | Firebase console → Authentication + `userRoles` (§5). (Until the auth rollout: `Login.js` → `USERS`) |
+| Purohit availability / busy-date logic | `services/purohitBusyService.js`, `PurohitBusyDates.js`, purohit dropdown in `BookingForm.js` |
 | Hide or show something for Bhadaji/Purohit | `isBhadaji` / `isPurohit` checks in `Dashboard.js`, `BookingList.js`, `BookingDetails.js`, `Reports.js`, and `exportUtils.js` (`userRole` param) |
 | New booking field | `BookingForm.js` (initialFormState + UI + validate), `BookingList.js`/`BookingDetails.js` (display), `exportUtils.js` (exports) |
 | Change the centre address (default venue) | `DEFAULT_VENUE` in `src/config/constants.js` **and** `functions/index.js`, then deploy functions |
@@ -291,8 +312,10 @@ Newest first. Add a line for every client request.
 
 | Date | Change |
 |---|---|
+| 2026-12-20 | **Prepared, not live (ships with auth rollout):** new purohit **Abhishek Deshpande** (`purohit4`, login `abhishek`). **Purohit busy dates**: purohits mark days of their own homas; booking form blocks (full day) or warns (part day) when assigning a busy purohit, and shows each purohit's bookings that day. New collection `purohitBusy` + rules + 8 rule tests |
 | 2026-11-29 | Tab order: Students & Fees moved next to Calendar (idx 1), Klesha Nashana Kriya moved to last (idx 5) |
 | 2026-11-29 | Online/Offline batch type: online = Notes/Packed/Courier/LMS ticks, offline = Fully Paid (auto) + Kit Given; batch edit with safe rename; type shown in dropdown, Excel, PDF |
+| 2026-11-29 | **Prepared, not live:** Firebase Auth login + `userRoles`, role-based Firestore rules, `sendWhatsApp` requires login, service worker v2 (network-first pages). Rollout steps are in task.md |
 | 2026-11-29 | Cloud Functions runtime upgraded Node 20 → **22** (Node 20 was decommissioned 2026-10-30; deploys failed). Functions redeployed. Backfilled the centre address into 7 upcoming booked bookings that had no venue |
 | 2026-11-29 | Venue blank in WhatsApp: the cause was that staff left Venue empty (557/570 bookings). Added `DEFAULT_VENUE` (centre address), used when venue is empty: in the form, senders, fallback text, details view, and Cloud Function |
 | 2026-11-28 | Booking date limit made rolling (`BOOKING_END_DATE` = 31 Dec, current year + 2) |

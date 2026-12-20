@@ -1,0 +1,73 @@
+// TRANSITION rules for the auth rollout (see task.md). = the old open rules (unchanged)
+// + userRoles read-own + purohitBusy for signed-in users. Lets the new login work
+// before the locked firestore.rules go live. Deploy: see task.md rollout step 0.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Bookings collection
+    match /bookings/{bookingId} {
+      allow read, write: if true; // For development
+      // For production, use authentication:
+      // allow read, write: if request.auth != null;
+    }
+
+    // Purohits collection
+    match /purohits/{purohitId} {
+      allow read, write: if true; // For development
+    }
+
+    // Klesha Nashana Kriya bookings
+    match /kleshaBookings/{bookingId} {
+      allow read, write: if true; // For development
+    }
+
+    // Class enquiries
+    match /classEnquiries/{enquiryId} {
+      allow read, write: if true; // For development
+    }
+
+    // Time slots
+    match /timeSlots/{slotId} {
+      allow read, write: if true; // For development
+    }
+
+    // App settings (MSG91 keys, WhatsApp number, etc.)
+    match /settings/{settingId} {
+      allow read, write: if true; // For development
+    }
+
+    // Walk-in entries
+    match /walkIns/{walkInId} {
+      allow read, write: if true; // For development
+    }
+
+    // Incoming/outgoing WhatsApp chat messages
+    match /incomingMessages/{messageId} {
+      allow read, write: if true; // For development
+    }
+
+    // Students & Fees
+    match /students/{studentId} {
+      allow read, write: if true; // For development
+
+      match /payments/{paymentId} {
+        allow read, write: if true; // For development
+      }
+    }
+
+    match /studentBatches/{batchId} {
+      allow read, write: if true; // For development
+    }
+
+    // ── Added for the auth rollout: each user reads only his own role doc
+    match /userRoles/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ── Added for the auth rollout: purohit busy dates (tightened in firestore.rules)
+    match /purohitBusy/{busyId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

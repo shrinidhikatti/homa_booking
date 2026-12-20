@@ -1,59 +1,96 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Bookings collection
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    // Every staff login is a Firebase Auth user with a role doc in
+    // userRoles/{uid}: { username, name, role: 'admin'|'bhadaji'|'purohit', purohitId? }
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profilePath() {
+      return /databases/$(database)/documents/userRoles/$(request.auth.uid);
+    }
+    function profile() {
+      return get(profilePath()).data;
+    }
+    function hasRole(roles) {
+      return signedIn() && exists(profilePath()) && profile().role in roles;
+    }
+    function isAdmin() {
+      return hasRole(['admin']);
+    }
+    function isStaff() {
+      return hasRole(['admin', 'bhadaji', 'purohit']);
+    }
+
+    // ── Role docs: users may read only their own; managed from console/scripts
+    match /userRoles/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ── Homa bookings
+    // All staff read (the app loads all bookings and filters per role).
+    // Purohit may only update charges / completion / payment-by on own bookings.
     match /bookings/{bookingId} {
-      allow read, write: if true; // For development
-      // For production, use authentication:
-      // allow read, write: if request.auth != null;
+      allow read: if isStaff();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (hasRole(['purohit'])
+            && resource.data.purohitId == profile().purohitId
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['purohitCharges', 'status', 'paymentReceivedBy', 'updatedAt', 'id']));
     }
 
-    // Purohits collection
     match /purohits/{purohitId} {
-      allow read, write: if true; // For development
+      allow read: if isStaff();
+      allow write: if isAdmin();
     }
 
-    // Klesha Nashana Kriya bookings
-    match /kleshaBookings/{bookingId} {
-      allow read, write: if true; // For development
+    // ── Purohit busy dates (own homa/programme). Admin manages all; a purohit
+    // may add/remove only his own entries. Office sees them while booking.
+    match /purohitBusy/{busyId} {
+      allow read: if hasRole(['admin', 'purohit']);
+      allow create: if isAdmin()
+        || (hasRole(['purohit']) && request.resource.data.purohitId == profile().purohitId);
+      allow delete: if isAdmin()
+        || (hasRole(['purohit']) && resource.data.purohitId == profile().purohitId);
+      allow update: if isAdmin();
     }
 
-    // Class enquiries
-    match /classEnquiries/{enquiryId} {
-      allow read, write: if true; // For development
-    }
-
-    // Time slots
-    match /timeSlots/{slotId} {
-      allow read, write: if true; // For development
-    }
-
-    // App settings (MSG91 keys, WhatsApp number, etc.)
-    match /settings/{settingId} {
-      allow read, write: if true; // For development
-    }
-
-    // Walk-in entries
+    // ── Walk-ins + WhatsApp chat: admin and Bhadaji
     match /walkIns/{walkInId} {
-      allow read, write: if true; // For development
+      allow read, write: if hasRole(['admin', 'bhadaji']);
     }
-
-    // Incoming/outgoing WhatsApp chat messages
     match /incomingMessages/{messageId} {
-      allow read, write: if true; // For development
+      allow read, write: if hasRole(['admin', 'bhadaji']);
     }
 
-    // Students & Fees
+    // ── Admin only
+    match /settings/{settingId} {
+      allow read, write: if isAdmin();
+    }
+    match /kleshaBookings/{bookingId} {
+      allow read, write: if isAdmin();
+    }
+    match /classEnquiries/{enquiryId} {
+      allow read, write: if isAdmin();
+    }
+    match /timeSlots/{slotId} {
+      allow read, write: if isAdmin();
+    }
     match /students/{studentId} {
-      allow read, write: if true; // For development
+      allow read, write: if isAdmin();
 
       match /payments/{paymentId} {
-        allow read, write: if true; // For development
+        allow read, write: if isAdmin();
       }
     }
-
     match /studentBatches/{batchId} {
-      allow read, write: if true; // For development
+      allow read, write: if isAdmin();
     }
+
+    // Anything not listed above is denied by default.
   }
 }
