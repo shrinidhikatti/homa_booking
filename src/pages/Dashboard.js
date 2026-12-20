@@ -765,6 +765,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
                     onDateSelect={handleDateSelect}
                     selectedDate={selectedDate}
                     showPanchanga={showPanchanga}
+                    busyList={busyList}
                   />
                 </Box>
               )}
@@ -946,6 +947,7 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
         date={selectedDate}
         bookings={getBookingsForSelectedDate()}
         onViewDetails={handleViewBooking}
+        busyList={busyList}
       />
 
       {/* Booking Details Dialog */}

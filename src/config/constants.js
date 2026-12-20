@@ -106,6 +106,15 @@ export const USER_ROLES = {
   PUROHIT: 'purohit' // Purohit-specific view - only see assigned bookings
 };
 
+// Office the homa was booked from (mandatory on new/edited bookings).
+// Colour is used for the booking chips on the calendar.
+export const BOOKING_OFFICES = [
+  { value: 'ramdev_galli', label: 'Ramdev Galli', color: '#8E24AA' },
+  { value: 'airport_road', label: 'Airport Road', color: '#00838F' }
+];
+export const NO_OFFICE_COLOR = '#9E9E9E'; // old bookings made before "Booked From" existed
+export const getOffice = (booking) => BOOKING_OFFICES.find(o => o.value === booking?.bookedFrom);
+
 // Payment received by options
 export const PAYMENT_RECEIVED_BY = [
   { value: 'vikas', label: 'Vikas' },

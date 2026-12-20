@@ -15,10 +15,11 @@ import {
   Today
 } from '@mui/icons-material';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, isWithinInterval } from 'date-fns';
-import { BOOKING_START_DATE, BOOKING_END_DATE, BOOKING_STATUS } from '../config/constants';
+import { BOOKING_START_DATE, BOOKING_END_DATE, BOOKING_STATUS, BOOKING_OFFICES, NO_OFFICE_COLOR, getOffice } from '../config/constants';
 import { getPanchanga, getPanchangaShort, getSpecialDay } from '../services/panchangaService';
+import { toDateKey, describeBusy } from '../services/purohitBusyService';
 
-const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }) => {
+const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga, busyList = [] }) => {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [calendarDays, setCalendarDays] = useState([]);
 
@@ -44,6 +45,11 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
       const bookingDate = booking.date?.toDate ? booking.date.toDate() : new Date(booking.date);
       return isSameDay(bookingDate, date);
     });
+  };
+
+  const getBusyForDate = (date) => {
+    const key = toDateKey(date);
+    return busyList.filter(b => b.dateKey === key);
   };
 
   const getStatusColor = (status) => {
@@ -119,6 +125,7 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
           }
 
           const dayBookings = getBookingsForDate(day);
+          const dayBusy = getBusyForDate(day);
           const isSelected = selectedDate && isSameDay(day, selectedDate);
           const isToday = isSameDay(day, new Date());
           const inRange = isDateInRange(day);
@@ -263,7 +270,32 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
                   </Box>
                 )}
 
-                {/* Booking indicators */}
+                {/* Purohits not available this day */}
+                {dayBusy.length > 0 && (
+                  <Box sx={{ mt: 0.5 }}>
+                    {dayBusy.map(b => (
+                      <Tooltip key={b.id} title={`${b.purohitName} not available: ${describeBusy(b)}`}>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: 'block',
+                            fontSize: { xs: '0.5rem', sm: '0.62rem' },
+                            lineHeight: 1.3,
+                            color: b.fullDay ? 'error.main' : 'warning.dark',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}
+                        >
+                          ✕ {(b.purohitName || '').split(' ')[0]}{b.fullDay ? '' : ` ${(b.timeText || '').replace(/:00/g, '')}`}
+                        </Typography>
+                      </Tooltip>
+                    ))}
+                  </Box>
+                )}
+
+                {/* Booking indicators: chip colour = office, border = status */}
                 {!showPanchanga && (
                   <Box sx={{ mt: 1 }}>
                     {dayBookings.length > 0 ? (
@@ -271,7 +303,7 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
                         {dayBookings.slice(0, 2).map((booking, idx) => (
                           <Tooltip
                             key={booking.id || idx}
-                            title={`${booking.homaType} - ${booking.clientName} (${booking.status})`}
+                            title={`${Array.isArray(booking.homaTypes) ? booking.homaTypes.join(', ') : booking.homaType} - ${booking.clientName} (${booking.status}) · ${getOffice(booking)?.label || 'Office not set'}`}
                           >
                             <Chip
                               size="small"
@@ -281,7 +313,9 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
                                 fontSize: '0.65rem',
                                 mb: 0.3,
                                 mr: 0.3,
-                                bgcolor: getStatusColor(booking.status),
+                                bgcolor: getOffice(booking)?.color || NO_OFFICE_COLOR,
+                                border: `2px solid ${getStatusColor(booking.status)}`,
+                                textDecoration: booking.status === 'cancelled' ? 'line-through' : 'none',
                                 color: 'white',
                                 fontWeight: 'bold',
                                 '& .MuiChip-label': {
@@ -343,15 +377,27 @@ const BookingCalendar = ({ bookings, onDateSelect, selectedDate, showPanchanga }
       </Grid>
 
       {/* Legend */}
-      <Box sx={{ mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+      <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>Booked from:</Typography>
+        {BOOKING_OFFICES.map(office => (
+          <Chip key={office.value} size="small" label={office.label} sx={{ bgcolor: office.color, color: 'white' }} />
+        ))}
+        <Chip size="small" label="Not set (old)" sx={{ bgcolor: NO_OFFICE_COLOR, color: 'white' }} />
+      </Box>
+      <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>Status (border):</Typography>
         {BOOKING_STATUS.map(status => (
           <Chip
             key={status.value}
             size="small"
             label={status.label}
-            sx={{ bgcolor: status.color, color: 'white' }}
+            variant="outlined"
+            sx={{ borderColor: status.color, borderWidth: 2, color: status.color, fontWeight: 600 }}
           />
         ))}
+        {busyList.length > 0 ? (
+          <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 600, ml: 1 }}>✕ Name = purohit not available</Typography>
+        ) : null}
       </Box>
     </Paper>
   );

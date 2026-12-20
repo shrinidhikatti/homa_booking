@@ -35,7 +35,8 @@ import {
   BOOKING_START_DATE,
   BOOKING_END_DATE,
   PAYMENT_RECEIVED_BY,
-  DEFAULT_VENUE
+  DEFAULT_VENUE,
+  BOOKING_OFFICES
 } from '../config/constants';
 import { Timestamp } from 'firebase/firestore';
 import { busyFor, describeBusy, toDateKey } from '../services/purohitBusyService';
@@ -60,6 +61,7 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
     sankalpaType: '', // Dropdown selection
     sankalpa: '', // Free text field for additional details
     venueAddress: '',
+    bookedFrom: '', // 'ramdev_galli' | 'airport_road'
     date: selectedDate || new Date()
   };
 
@@ -77,7 +79,8 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
         date: booking.date?.toDate ? booking.date.toDate() : new Date(booking.date),
         selectedHomas: booking.selectedHomas || [],
         homaTypes: booking.homaTypes || [],
-        customHomaNames: booking.customHomaNames || []
+        customHomaNames: booking.customHomaNames || [],
+        bookedFrom: booking.bookedFrom || ''
       });
     } else {
       setFormData({
@@ -229,6 +232,10 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
   const validateForm = () => {
     const newErrors = {};
 
+    if (!formData.bookedFrom) {
+      newErrors.bookedFrom = 'Please select the office this booking is from';
+    }
+
     if (!formData.clientName.trim()) {
       newErrors.clientName = 'Client name is required';
     }
@@ -331,6 +338,29 @@ const BookingForm = ({ open, onClose, onSave, booking, purohits, existingBooking
                     {slotWarning}
                   </Alert>
                 )}
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <FormControl fullWidth required error={!!errors.bookedFrom}>
+                  <InputLabel>Booking From</InputLabel>
+                  <Select
+                    value={formData.bookedFrom}
+                    label="Booking From"
+                    onChange={handleChange('bookedFrom')}
+                  >
+                    {BOOKING_OFFICES.map(office => (
+                      <MenuItem key={office.value} value={office.value}>
+                        <Box component="span" sx={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', bgcolor: office.color, mr: 1 }} />
+                        {office.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  {errors.bookedFrom && (
+                    <Typography variant="caption" color="error" sx={{ mt: 0.5, ml: 1.5 }}>
+                      {errors.bookedFrom}
+                    </Typography>
+                  )}
+                </FormControl>
               </Grid>
 
               <Grid item xs={12}>

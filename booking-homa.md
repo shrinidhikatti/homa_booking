@@ -145,12 +145,14 @@ FAB "+" (admin only) opens a new booking. Booking create/update/delete, purohit 
 Files: `BookingForm`, `BookingList`, `BookingDetails`, `BookingCalendar`, `DateBookingsDialog`, `Reports`, `PurohitPaymentReport`, `services/bookingService.js`, `services/notificationService.js`
 
 **Collection `bookings`** fields:
-`clientName, clientPhone (10 digits), selectedHomas[] (ids), homaTypes[] (names incl. custom), customHomaNames[], slot (FREE TEXT, e.g. "10:00 AM - 11:00 AM"), slotDisplay, totalAmount, advanceAmount, remainingAmount, paymentReceivedBy ('vikas'|'new_office'|'old_office'), purohitId, purohitName, purohitCharges, status ('pending'|'booked'|'completed'|'cancelled'), sankalpaType, sankalpa, venueAddress, notes, date (Timestamp), createdAt, updatedAt`
+`bookedFrom ('ramdev_galli'|'airport_road'), clientName, clientPhone (10 digits), selectedHomas[] (ids), homaTypes[] (names incl. custom), customHomaNames[], slot (FREE TEXT, e.g. "10:00 AM - 11:00 AM"), slotDisplay, totalAmount, advanceAmount, remainingAmount, paymentReceivedBy ('vikas'|'new_office'|'old_office'), purohitId, purohitName, purohitCharges, status ('pending'|'booked'|'completed'|'cancelled'), sankalpaType, sankalpa, venueAddress, notes, date (Timestamp), createdAt, updatedAt`
 
 Behaviour:
 - Homa list comes from `HOMA_TYPES` in `constants.js` (multi-select plus custom names). Sankalpa list comes from `SANKALPA_TYPES`. **To add or rename a homa or sankalpa, edit `constants.js`.**
 - `remainingAmount = total − advance` is auto-calculated in the form. Validation requires name, a 10-digit phone, at least 1 homa, a slot, total > 0, and advance ≤ total.
 - A slot-clash warning is shown if another booking has the same date and the same slot text.
+- **Booking From** (office) is **mandatory** (`BOOKING_OFFICES` in constants: Ramdev Galli = purple `#8E24AA`, Airport Road = teal `#00838F`). Old bookings without it show grey ("Not set (old)") and must get an office when edited. `getOffice(booking)` returns the office; shown in list (under date), details, day dialog, Excel exports.
+- **Calendar chips:** fill colour = office, **border colour = status**, cancelled = struck through. Busy purohits are shown in the day cell as red "✕ Name" (full day) / orange "✕ Name 8 AM - 1 PM" (part day), and as chips in the day dialog (admin + purohit only).
 - **Date range:** `BOOKING_START_DATE = 2025-12-01` (fixed) and `BOOKING_END_DATE` = **31 Dec of current year + 2 (rolling)**. Used by the form's date picker min/max and `isDateInRange` in the calendar.
 - If a booking is created with status `booked`, or its status changes to `booked`, a WhatsApp confirmation is sent (see §8).
 - **Default venue:** if Venue is left empty, `DEFAULT_VENUE` (the centre address on Airport Road, Belagavi; in `constants.js`) is saved into the booking. `getVenue(booking)` is used everywhere a venue is shown or sent, so old bookings with an empty venue also show the centre address. The same constant is duplicated in `functions/index.js` (`DEFAULT_VENUE` / `venueOf`), so **keep both in sync**. Before this (Nov 2026) about 98% of bookings had an empty venue, which is why clients saw no venue in WhatsApp.
@@ -290,6 +292,7 @@ All real sends go **browser → Cloud Function `sendWhatsApp` (callable) → MSG
 | Course / batch options | `ClassEnquiryTab.js` and `StudentFeeTab.js` (both have their own `COURSES`) |
 | Payment modes (students) | `PAY_MODES` in `StudentFeeTab.js` |
 | Tick marks for online/offline batches | `ONLINE_TICKS` / `FulfillmentTicks` in `StudentFeeTab.js` (+ `exportFulfillmentExcel`) |
+| Offices / office colours for bookings | `BOOKING_OFFICES` in `constants.js` |
 | "Payment received by" options (bookings) | `PAYMENT_RECEIVED_BY` in `constants.js` |
 | Receipt design | `buildReceiptHTML` in `StudentFeeTab.js` |
 | Excel/PDF report layout | `src/utils/exportUtils.js` (or inline XLSX code in `StudentFeeTab.js`) |
@@ -312,6 +315,7 @@ Newest first. Add a line for every client request.
 
 | Date | Change |
 |---|---|
+| 2026-12-20 | **Booking From** office (Ramdev Galli / Airport Road), mandatory; calendar chips coloured by office (status = border); office in list, details, day dialog, Excel. Calendar + day dialog show purohits not available. Busy time picked with From/To scrolling time pickers (default part-day) |
 | 2026-12-20 | **Prepared, not live (ships with auth rollout):** new purohit **Abhishek Deshpande** (`purohit4`, login `abhishek`). **Purohit busy dates**: purohits mark days of their own homas; booking form blocks (full day) or warns (part day) when assigning a busy purohit, and shows each purohit's bookings that day. New collection `purohitBusy` + rules + 8 rule tests |
 | 2026-11-29 | Tab order: Students & Fees moved next to Calendar (idx 1), Klesha Nashana Kriya moved to last (idx 5) |
 | 2026-11-29 | Online/Offline batch type: online = Notes/Packed/Courier/LMS ticks, offline = Fully Paid (auto) + Kit Given; batch edit with safe rename; type shown in dropdown, Excel, PDF |

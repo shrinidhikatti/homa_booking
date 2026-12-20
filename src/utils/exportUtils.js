@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
-import { TIME_SLOTS, USER_ROLES } from '../config/constants';
+import { TIME_SLOTS, USER_ROLES, getOffice } from '../config/constants';
 
 // Format helpers
 const formatDate = (date) => {
@@ -31,6 +31,7 @@ export const exportToExcel = (bookings, filename = 'homa_bookings', userRole = U
       'Client Name': booking.clientName,
       'Homa Type': Array.isArray(booking.homaTypes) ? booking.homaTypes.join(', ') : booking.homaType,
       'Purohit': booking.purohitName || '-',
+      'Booked From': getOffice(booking)?.label || '-',
       'Status': booking.status,
       'Gotra': booking.gotra || '-',
       'Sankalpa': booking.sankalpa || '-',
@@ -118,6 +119,7 @@ export const exportMonthlyReportToExcel = (bookings, purohitStats, stats, monthY
     'Phone': booking.clientPhone,
     'Homa Type': booking.homaType,
     'Purohit': booking.purohitName || '-',
+    'Booked From': getOffice(booking)?.label || '-',
     'Total': booking.totalAmount || 0,
     'Advance': booking.advanceAmount || 0,
     'Balance': booking.remainingAmount || 0,

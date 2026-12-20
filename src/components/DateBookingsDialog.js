@@ -14,9 +14,10 @@ import {
   Grid
 } from '@mui/material';
 import { format } from 'date-fns';
-import { BOOKING_STATUS } from '../config/constants';
+import { BOOKING_STATUS, getOffice } from '../config/constants';
+import { toDateKey, describeBusy } from '../services/purohitBusyService';
 
-const DateBookingsDialog = ({ open, onClose, date, bookings, onViewDetails }) => {
+const DateBookingsDialog = ({ open, onClose, date, bookings, onViewDetails, busyList = [] }) => {
   if (!date) return null;
 
   const getStatusColor = (status) => {
@@ -30,6 +31,15 @@ const DateBookingsDialog = ({ open, onClose, date, bookings, onViewDetails }) =>
         Bookings for {format(date, 'EEEE, MMMM d, yyyy')}
       </DialogTitle>
       <DialogContent>
+        {busyList.filter(b => b.dateKey === toDateKey(date)).map(b => (
+          <Chip
+            key={b.id}
+            color={b.fullDay ? 'error' : 'warning'}
+            size="small"
+            label={`${b.purohitName} not available: ${describeBusy(b)}`}
+            sx={{ mt: 1, mr: 1, maxWidth: '100%' }}
+          />
+        ))}
         {bookings && bookings.length > 0 ? (
           <Box sx={{ mt: 2 }}>
             {bookings.map((booking, index) => (
@@ -67,6 +77,13 @@ const DateBookingsDialog = ({ open, onClose, date, bookings, onViewDetails }) =>
                         <Typography variant="body2" color="text.secondary" gutterBottom>
                           <strong>Purohit:</strong> {booking.purohitName}
                         </Typography>
+                      )}
+                      {getOffice(booking) && (
+                        <Chip
+                          size="small"
+                          label={`Booked from ${getOffice(booking).label}`}
+                          sx={{ bgcolor: getOffice(booking).color, color: 'white', fontWeight: 600 }}
+                        />
                       )}
                     </Grid>
                     <Grid item xs={12} sm={4} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'space-between' }}>

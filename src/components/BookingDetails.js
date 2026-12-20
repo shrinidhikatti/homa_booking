@@ -23,7 +23,7 @@ import {
   Check
 } from '@mui/icons-material';
 import { format } from 'date-fns';
-import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY, getVenue } from '../config/constants';
+import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY, getVenue, getOffice } from '../config/constants';
 import { exportBookingDetailsPDF } from '../utils/exportUtils';
 import { generateConfirmationMessage, sendWhatsAppMessage } from '../services/notificationService';
 
@@ -186,6 +186,7 @@ ${booking.notes ? `Notes: ${booking.notes}` : ''}
           highlight
         />
         <DetailRow label="Purohit" value={booking.purohitName} />
+        <DetailRow label="Booked From" value={getOffice(booking)?.label} />
         <Divider sx={{ my: 2 }} />
 
         {/* Payment Details - Only for Admin */}

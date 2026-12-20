@@ -31,7 +31,7 @@ import {
   CheckCircle
 } from '@mui/icons-material';
 import { format } from 'date-fns';
-import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY } from '../config/constants';
+import { BOOKING_STATUS, TIME_SLOTS, USER_ROLES, PAYMENT_RECEIVED_BY, getOffice } from '../config/constants';
 
 const BookingList = ({ bookings, onEdit, onDelete, onView, purohits, userRole, onUpdatePurohitCharges, onMarkComplete, onUpdatePaymentReceivedBy }) => {
   const isBhadaji = userRole === USER_ROLES.BHADAJI;
@@ -252,7 +252,14 @@ const BookingList = ({ bookings, onEdit, onDelete, onView, purohits, userRole, o
               .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
               .map((booking) => (
                 <TableRow key={booking.id} hover>
-                  <TableCell>{formatDate(booking.date)}</TableCell>
+                  <TableCell>
+                    {formatDate(booking.date)}
+                    {getOffice(booking) && (
+                      <Typography variant="caption" sx={{ display: 'block', color: getOffice(booking).color, fontWeight: 600 }}>
+                        ● {getOffice(booking).label}
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell>{getSlotLabel(booking.slot, booking.slotDisplay)}</TableCell>
                   <TableCell>
                     <Box>
