@@ -19,16 +19,19 @@ const BUSY_COLLECTION = 'purohitBusy';
 
 export const toDateKey = (date) => format(date, 'yyyy-MM-dd');
 
-// Live list of busy entries from today onwards (past days are not needed for booking)
-export const subscribeUpcomingBusy = (onData, onError) => {
-  const q = query(
-    collection(db, BUSY_COLLECTION),
-    where('dateKey', '>=', toDateKey(new Date()))
-  );
+// Live list of busy entries from today onwards (past days are not needed for booking).
+// Admin: everyone's. Purohit (onlyPurohitId set): only his own — purohits must not see
+// each other's busy days (the Firestore rules enforce this too). The purohit query has no
+// date filter so it needs no composite index; past days are dropped here instead.
+export const subscribeUpcomingBusy = (onData, onError, onlyPurohitId = null) => {
+  const today = toDateKey(new Date());
+  const q = onlyPurohitId
+    ? query(collection(db, BUSY_COLLECTION), where('purohitId', '==', onlyPurohitId))
+    : query(collection(db, BUSY_COLLECTION), where('dateKey', '>=', today));
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(b => b.dateKey >= today);
       list.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
       onData(list);
     },

@@ -48,10 +48,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ── Purohit busy dates (own homa/programme). Admin manages all; a purohit
-    // may add/remove only his own entries. Office sees them while booking.
+    // ── Purohit busy dates (own homa/programme). Admin sees/manages all; a purohit
+    // may read/add/remove only his own entries (purohits don't see each other's).
     match /purohitBusy/{busyId} {
-      allow read: if hasRole(['admin', 'purohit']);
+      allow read: if isAdmin()
+        || (hasRole(['purohit']) && resource.data.purohitId == profile().purohitId);
       allow create: if isAdmin()
         || (hasRole(['purohit']) && request.resource.data.purohitId == profile().purohitId);
       allow delete: if isAdmin()

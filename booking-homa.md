@@ -165,7 +165,7 @@ Behaviour:
 - **Collection `purohitBusy`**: `purohitId, purohitName, dateKey ('yyyy-MM-dd', local), date (Timestamp, start of day), fullDay (bool), fromTime/toTime ('HH:mm') + timeText ('08:00 AM - 01:00 PM') when not full day, note, createdBy ('purohit'|'admin'), createdAt`.
 - Part-day busy time is picked with **From/To time pickers** (scrolling hour/minute/AM-PM columns, 15-min steps, To must be after From). Free text was dropped because "8 to 1" is ambiguous.
 - Purohit adds/removes his own entries ("My Busy Dates"); admin sees all and can add for any purohit (e.g. when he phones). Warns if he already has an office booking that day.
-- Dashboard keeps a **live** `onSnapshot` of entries with `dateKey >= today` (single-field query, no index) and passes `busyList` to `BookingForm`.
+- Dashboard keeps a **live** `onSnapshot`: admin = all entries with `dateKey >= today`; purohit = only `where purohitId == his id` (past days dropped client-side, so no composite index). Purohits never see each other's busy days (rules enforce it). `busyList` feeds the calendar, day dialog and `BookingForm`.
 - **BookingForm purohit dropdown** shows each purohit's status for the chosen date: *Available* / *N booking(s) this day* / *Busy: …*. **Full-day busy → disabled** (and save is blocked if the date is changed onto a busy day). Part-day busy → selectable with a warning. Exception: an existing booking may keep the purohit it already had on the same date.
 
 ### 7.2 Klesha Nashana Kriya (`KleshaKriyaTab.js`, `services/kleshaService.js`)
@@ -315,6 +315,7 @@ Newest first. Add a line for every client request.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Purohits see **only their own** busy dates (calendar, day dialog, My Busy Dates); admin sees all. Enforced in `firestore.rules` too (purohit query filters by `purohitId`) |
 | 2026-12-20 | **Booking From** office (Ramdev Galli / Airport Road), mandatory; calendar chips coloured by office (status = border); office in list, details, day dialog, Excel. Calendar + day dialog show purohits not available. Busy time picked with From/To scrolling time pickers (default part-day) |
 | 2026-12-20 | **Prepared, not live (ships with auth rollout):** new purohit **Abhishek Deshpande** (`purohit4`, login `abhishek`). **Purohit busy dates**: purohits mark days of their own homas; booking form blocks (full day) or warns (part day) when assigning a busy purohit, and shows each purohit's bookings that day. New collection `purohitBusy` + rules + 8 rule tests |
 | 2026-11-29 | Tab order: Students & Fees moved next to Calendar (idx 1), Klesha Nashana Kriya moved to last (idx 5) |

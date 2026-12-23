@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, addDoc } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, addDoc, query, where } = require('firebase/firestore');
 
 (async () => {
   const env = await initializeTestEnvironment({
@@ -60,7 +60,10 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, addDoc }
     ['vikas cannot delete booking', assertFails(deleteDoc(doc(vikas, 'bookings/b1')))],
     ['vikas cannot read walk-ins', assertFails(getDocs(collection(vikas, 'walkIns')))],
     ['vikas cannot read students', assertFails(getDocs(collection(vikas, 'students')))],
-    ['vikas reads busy dates', assertSucceeds(getDocs(collection(vikas, 'purohitBusy')))],
+    ['vikas reads own busy dates', assertSucceeds(getDocs(query(collection(vikas, 'purohitBusy'), where('purohitId', '==', 'purohit1'))))],
+    ['vikas cannot list all busy dates', assertFails(getDocs(collection(vikas, 'purohitBusy')))],
+    ['vikas cannot read another purohit busy date', assertFails(getDoc(doc(vikas, 'purohitBusy/other')))],
+    ['admin reads all busy dates', assertSucceeds(getDocs(collection(admin, 'purohitBusy')))],
     ['vikas marks own busy date', assertSucceeds(addDoc(collection(vikas, 'purohitBusy'), { purohitId: 'purohit1', dateKey: '2030-02-01' }))],
     ['vikas cannot mark another purohit busy', assertFails(addDoc(collection(vikas, 'purohitBusy'), { purohitId: 'purohit4', dateKey: '2030-02-01' }))],
     ['vikas removes own busy date', assertSucceeds(deleteDoc(doc(vikas, 'purohitBusy/own')))],

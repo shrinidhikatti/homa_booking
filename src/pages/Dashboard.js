@@ -121,8 +121,14 @@ const Dashboard = ({ onLogout, userRole, purohitId }) => {
   // Purohit busy dates: live, so a day marked busy shows up at once in the office's booking form
   useEffect(() => {
     if (!isAdmin && !isPurohit) return undefined;
-    return subscribeUpcomingBusy(setBusyList, (error) => console.error('Error loading busy dates:', error));
-  }, [isAdmin, isPurohit]);
+    if (isPurohit && !purohitId) return undefined;
+    // A purohit sees only his own busy days; admin sees all purohits'
+    return subscribeUpcomingBusy(
+      setBusyList,
+      (error) => console.error('Error loading busy dates:', error),
+      isPurohit ? purohitId : null
+    );
+  }, [isAdmin, isPurohit, purohitId]);
 
   // Inner pages of the Calendar tab, per role
   const calendarPages = [
